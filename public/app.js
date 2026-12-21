@@ -23,6 +23,7 @@
     addEmpOpen: false,
     addEmpError: "",
     report: { year: "", employee_id: "", status: "" },
+    empSel: null, // { id, name } — employee whose vacations are marked blue in the calendar
   };
 
   /* ---------- helpers ---------- */
@@ -116,6 +117,13 @@
     }
     return a > b ? 0 : dayCount(d, a, b);
   }
+  function empBtn(id, name) {
+    const active = state.empSel && String(state.empSel.id) === String(id);
+    return `<button class="link-btn${active ? " active" : ""}" type="button" data-action="pick-employee" data-id="${id}" data-name="${esc(name)}">${esc(name)}</button>`;
+  }
+  function requestsOfEmployee(d, id) {
+    return d.accepted.filter((r) => String(r.employee_id) === String(id));
+  }
   function reportExportHref() {
     const f = state.report;
     const qs = new URLSearchParams();
@@ -179,6 +187,16 @@
     const first = J.weekdayIndex(jy, jm, 1);
     const isAdmin = data.role !== "employee";
     const marks = buildMarks(data);
+    const empSel = state.empSel && state.empSel.id != null
+      ? { id: state.empSel.id, name: state.empSel.name }
+      : null;
+    const empDays = new Set();
+    if (empSel) {
+      for (const r of requestsOfEmployee(data, empSel.id)) {
+        const a = J.dayNumber(r.start), b = J.dayNumber(r.end);
+        for (let n = a; n <= b; n++) empDays.add(J.fromDayNumber(n));
+      }
+    }
     const selStart = state.sel.start;
     const selEnd = state.sel.end || state.sel.start;
 
@@ -188,6 +206,7 @@
       <button class="icon-btn" type="button" data-action="nav" data-nav="next" aria-label="ماه بعد" title="ماه بعد">←</button>
       <button class="btn ghost small" type="button" data-action="nav" data-nav="today">امروز</button>
     </div>
+    ${empSel ? `<div class="emp-banner"><span>مرخصی‌های <b>${esc(empSel.name)}</b> با رنگ آبی مشخص شده است.</span><button class="btn ghost small" type="button" data-action="clear-emp">نمایش همه</button></div>` : ""}
     <div class="cal-grid">`;
     for (let i = 0; i < 7; i++) html += `<div class="cal-wd" title="${J.WEEKDAYS[i]}">${WD_SHORT[i]}</div>`;
     for (let i = 0; i < first; i++) html += `<div class="day empty"></div>`;
@@ -210,6 +229,7 @@
       if (hasAccepted) cls.push("accepted");
       else if (hasPending) cls.push("pending");
       else if (hasDeclined) cls.push("declined");
+      if (empDays.has(iso)) cls.push("emp-mark");
       if (iso === today) cls.push("today");
       if (inSel) cls.push("in-sel");
       if (iso === state.sel.start) cls.push("sel-start");
@@ -219,6 +239,7 @@
       if (isHoliday) tip.push(hol.title ? `${hol.title} — تعطیل` : "تعطیل");
       else if (hol.manual) tip.push("روز کاری (دستی)");
       for (const m of mk) tip.push(m.label);
+      if (empSel && empDays.has(iso)) tip.push(`مرخصی ${empSel.name}`);
 
       if (isAdmin) {
         tip.push("برای تعطیل یا کاری کردن کلیک کنید");
@@ -232,6 +253,7 @@
 
     html += `<div class="legend">
       <span><i class="dot green"></i>تأییدشده</span>
+      ${empSel ? `<span><i class="dot blue"></i>مرخصی ${esc(empSel.name)}</span>` : ""}
       <span><i class="dot amber"></i>${isAdmin ? "در انتظار بررسی" : "در انتظار تأیید شما"}</span>
       ${isAdmin ? "" : `<span><i class="dot red"></i>رد شده (شما)</span><span><i class="dot indigo"></i>انتخاب شما</span>`}
     </div>`;
@@ -325,7 +347,7 @@
       for (const r of d.accepted) {
         html += `<li class="item accepted-item">
           <div class="item-top"><b>${rangeText(r)}</b> ${badge("accepted")}</div>
-          <div class="who">${esc(r.name)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
+          <div class="who">${empBtn(r.employee_id, r.name)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
         </li>`;
       }
       html += `</ul>`;
@@ -366,7 +388,7 @@
       for (const r of rows) {
         const note = [r.note, r.reason ? `${r.status === "declined" ? "دلیل" : r.status === "canceled" ? "توضیح" : ""}: ${r.reason}` : ""].filter(Boolean).join(" | ");
         html += `<tr>
-          <td>${esc(r.name)}</td>
+          <td>${empBtn(r.employee_id, r.name)}</td>
           <td>${longDate(r.start)}</td>
           <td>${longDate(r.end)}</td>
           <td>${J.toFa(reportDays(d, r))}</td>
@@ -391,7 +413,7 @@
       for (const r of d.pending) {
         const eq = d.employees.find((e) => e.id === r.employee_id);
         html += `<li class="item">
-          <div class="item-top"><b>${esc(r.name)}</b> <span class="muted small">#${r.id}</span></div>
+          <div class="item-top"><b>${empBtn(r.employee_id, r.name)}</b> <span class="muted small">#${r.id}</span></div>
           <div class="range"><b>${rangeText(r)}</b> <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
           <div class="muted small">ثبت: ${fmtDateTime(r.created_at)}</div>
           ${eq ? `<div class="muted small">سهمیه سال ${J.toFa(eq.year)}: ${J.toFa(eq.remaining)} روز باقی‌مانده از ${J.toFa(eq.quota_days)} روز</div>` : ""}
@@ -421,7 +443,7 @@
       html += `<ul class="list">`;
       for (const r of d.accepted) {
         html += `<li class="item accepted-item">
-          <div class="item-top"><b>${esc(r.name)}</b> ${badge("accepted")}</div>
+          <div class="item-top"><b>${empBtn(r.employee_id, r.name)}</b> ${badge("accepted")}</div>
           <div class="range">${rangeText(r)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
           ${r.decided_at ? `<div class="muted small">تأیید: ${fmtDateTime(r.decided_at)}</div>` : ""}
           <div class="row"><button class="btn ghost small danger" type="button" data-action="cancel-accepted" data-id="${r.id}" data-name="${esc(r.name)}">لغو مرخصی</button></div>
@@ -462,7 +484,7 @@
       for (const e of d.employees) {
         html += `<li class="item">
           <div class="emp-line">
-            <b>${esc(e.name)}</b>
+            <b>${empBtn(e.id, e.name)}</b>
             <span class="row">
               <button class="btn ghost small" type="button" data-action="emp-quota-edit" data-id="${e.id}">سهمیه: ${J.toFa(e.quota_days)} روز</button>
               <button class="btn ghost small" type="button" data-action="emp-pin-edit" data-id="${e.id}">تغییر رمز</button>
@@ -624,6 +646,7 @@
     state.pinSelfOpen = false;
     state.addEmpOpen = false;
     state.report = { year: "", employee_id: "", status: "" };
+    state.empSel = null;
     state.sel = { start: null, end: null };
     state.note = "";
     const t = J.today();
@@ -691,6 +714,7 @@
       state.pinSelfOpen = false;
       state.addEmpOpen = false;
       state.report = { year: "", employee_id: "", status: "" };
+      state.empSel = null;
       await loadLoginNames();
       render();
       return;
@@ -710,6 +734,22 @@
       return;
     }
     if (action === "day") { pickDay(btn.dataset.day); return; }
+    if (action === "pick-employee") {
+      const id = btn.dataset.id, name = btn.dataset.name;
+      if (state.empSel && String(state.empSel.id) === String(id)) {
+        state.empSel = null;
+      } else {
+        state.empSel = { id, name };
+        const d = state.data;
+        const list = requestsOfEmployee(d, id).slice().sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.id - b.id));
+        const today = todayISO();
+        const pick = list.find((r) => r.end >= today) || list[0];
+        if (pick) { const j = J.fromISO(pick.start); state.view = { jy: j.jy, jm: j.jm }; }
+      }
+      render();
+      return;
+    }
+    if (action === "clear-emp") { state.empSel = null; render(); return; }
     if (action === "toggle-holiday") {
       const res = await api("POST", "/api/holidays/toggle", { day: btn.dataset.day });
       if (res.ok) {

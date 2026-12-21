@@ -286,7 +286,7 @@ function buildState(s) {
   }
   const accepted = db
     .query(
-      `SELECT r.id, e.name, r.start_date AS start, r.end_date AS "end", r.decided_at
+      `SELECT r.id, e.id AS employee_id, e.name, r.start_date AS start, r.end_date AS "end", r.decided_at
        FROM requests r JOIN employees e ON e.id = r.employee_id
        WHERE r.status = 'accepted' ORDER BY r.start_date, r.id`
     )
