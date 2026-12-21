@@ -1,0 +1,9 @@
+{
+  "name": "employee-vacation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run server.js",
+    "dev": "bun --watch run server.js"
+  }
+}

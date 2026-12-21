@@ -1,0 +1,793 @@
+(function () {
+  "use strict";
+
+  const J = window.Jalali;
+  const app = document.getElementById("app");
+  const WD_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+
+  const state = {
+    data: null,
+    view: null, // { jy, jm }
+    sel: { start: null, end: null }, // ISO strings; end === null means "picking end"
+    note: "",
+    loginTab: "employee",
+    loginNames: [],
+    loginName: "",
+    loginError: "",
+    flash: null,
+    declineId: null,
+    pinEditId: null,
+    quotaEditId: null,
+    pinSelfOpen: false,
+    busy: false,
+    addEmpOpen: false,
+    addEmpError: "",
+  };
+
+  /* ---------- helpers ---------- */
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function longDate(iso) {
+    const j = J.fromISO(iso);
+    return `${J.toFa(j.jd)} ${J.MONTHS[j.jm - 1]} ${J.toFa(j.jy)}`;
+  }
+  /* Holiday info for a day. Default: Thursdays, Fridays and official holidays are holidays.
+     The admin can change any day; changed days are stored in d.holidays.overrides. */
+  function holidayOf(d, iso) {
+    const h = (d && d.holidays) || { official: {}, overrides: {} };
+    const j = J.fromISO(iso);
+    const wd = J.weekdayIndex(j.jy, j.jm, j.jd);
+    const weekend = wd === 5 || wd === 6;
+    const official = !!h.official[iso];
+    const fallback = weekend || official;
+    const manual = Object.prototype.hasOwnProperty.call(h.overrides, iso);
+    const holiday = manual ? !!h.overrides[iso] : fallback;
+    return { holiday, manual, title: official ? h.official[iso] : "" };
+  }
+  function dayCount(d, a, b) {
+    let n = 0;
+    const last = J.dayNumber(b);
+    for (let i = J.dayNumber(a); i <= last; i++) {
+      if (!holidayOf(d, J.fromDayNumber(i)).holiday) n++;
+    }
+    return n;
+  }
+  function rangeText(r) {
+    return r.start === r.end ? longDate(r.start) : `${longDate(r.start)} تا ${longDate(r.end)}`;
+  }
+  function fmtDateTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    const j = J.toJalaali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    return `${J.toFa(j.jy)}/${J.toFa(pad(j.jm))}/${J.toFa(pad(j.jd))} ${J.toFa(pad(d.getHours()))}:${J.toFa(pad(d.getMinutes()))}`;
+  }
+  function flash(type, text) { state.flash = { type, text: esc(text) }; }
+  function errText(res) { return (res && res.data && res.data.error) || "خطای غیرمنتظره رخ داد."; }
+  function badge(status) {
+    const map = { pending: ["در انتظار", "amber"], accepted: ["تأیید شده", "green"], declined: ["رد شده", "red"], canceled: ["لغو شده", "gray"] };
+    const [t, c] = map[status] || [status, "gray"];
+    return `<span class="badge ${c}">${t}</span>`;
+  }
+  function todayISO() { const t = J.today(); return J.toISO(t.jy, t.jm, t.jd); }
+  function overlapsAccepted(d, start, end) {
+    return d.accepted.some((r) => r.start <= end && r.end >= start);
+  }
+
+  async function api(method, path, body) {
+    state.busy = true;
+    try {
+      const res = await fetch(path, {
+        method,
+        headers: body ? { "content-type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      let data = null;
+      try { data = await res.json(); } catch {}
+      if (res.status === 401 && path !== "/api/login" && path !== "/api/admin/login") {
+        state.data = null;
+        state.flash = null;
+        render();
+      }
+      return { ok: res.ok, status: res.status, data };
+    } catch {
+      return { ok: false, status: 0, data: { error: "ارتباط با سرور برقرار نشد." } };
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  /* ---------- calendar ---------- */
+
+  function buildMarks(data) {
+    const marks = new Map();
+    const add = (iso, kind, label) => {
+      let arr = marks.get(iso);
+      if (!arr) { arr = []; marks.set(iso, arr); }
+      arr.push({ kind, label });
+    };
+    const eachRange = (start, end, fn) => {
+      const a = J.dayNumber(start), b = J.dayNumber(end);
+      for (let n = a; n <= b; n++) fn(J.fromDayNumber(n));
+    };
+    for (const r of data.accepted) eachRange(r.start, r.end, (iso) => add(iso, "accepted", `تأییدشده: ${r.name}`));
+    if (data.role === "employee") {
+      for (const r of data.mine) if (r.status === "pending") eachRange(r.start, r.end, (iso) => add(iso, "pending", "در انتظار تأیید: شما"));
+      for (const r of data.mine) if (r.status === "declined") eachRange(r.start, r.end, (iso) => add(iso, "declined", "رد شده: شما"));
+    } else {
+      for (const r of data.pending) eachRange(r.start, r.end, (iso) => add(iso, "pending", `در انتظار: ${r.name}`));
+    }
+    return marks;
+  }
+
+  function renderCalendar(data) {
+    const { jy, jm } = state.view;
+    const today = todayISO();
+    const len = J.monthLength(jy, jm);
+    const first = J.weekdayIndex(jy, jm, 1);
+    const isAdmin = data.role !== "employee";
+    const marks = buildMarks(data);
+    const selStart = state.sel.start;
+    const selEnd = state.sel.end || state.sel.start;
+
+    let html = `<div class="cal-head">
+      <button class="icon-btn" type="button" data-action="nav" data-nav="prev" aria-label="ماه قبل" title="ماه قبل">→</button>
+      <div class="cal-title">${J.MONTHS[jm - 1]} ${J.toFa(jy)}</div>
+      <button class="icon-btn" type="button" data-action="nav" data-nav="next" aria-label="ماه بعد" title="ماه بعد">←</button>
+      <button class="btn ghost small" type="button" data-action="nav" data-nav="today">امروز</button>
+    </div>
+    <div class="cal-grid">`;
+    for (let i = 0; i < 7; i++) html += `<div class="cal-wd" title="${J.WEEKDAYS[i]}">${WD_SHORT[i]}</div>`;
+    for (let i = 0; i < first; i++) html += `<div class="day empty"></div>`;
+
+    for (let day = 1; day <= len; day++) {
+      const iso = J.toISO(jy, jm, day);
+      const wd = J.weekdayIndex(jy, jm, day);
+      const mk = marks.get(iso) || [];
+      const hasAccepted = mk.some((m) => m.kind === "accepted");
+      const hasPending = mk.some((m) => m.kind === "pending");
+      const hasDeclined = mk.some((m) => m.kind === "declined");
+      const hol = holidayOf(data, iso);
+      const isPast = iso < today;
+      const isHoliday = hol.holiday;
+      const inSel = !!(selStart && iso >= selStart && iso <= selEnd);
+
+      const cls = ["day"];
+      if (isHoliday) cls.push("holiday");
+      if (isPast) cls.push("past");
+      if (hasAccepted) cls.push("accepted");
+      else if (hasPending) cls.push("pending");
+      else if (hasDeclined) cls.push("declined");
+      if (iso === today) cls.push("today");
+      if (inSel) cls.push("in-sel");
+      if (iso === state.sel.start) cls.push("sel-start");
+      if (state.sel.end && iso === state.sel.end) cls.push("sel-end");
+
+      const tip = [`${J.WEEKDAYS[wd]} ${longDate(iso)}`];
+      if (isHoliday) tip.push(hol.title ? `${hol.title} — تعطیل` : "تعطیل");
+      else if (hol.manual) tip.push("روز کاری (دستی)");
+      for (const m of mk) tip.push(m.label);
+
+      if (isAdmin) {
+        tip.push("برای تعطیل یا کاری کردن کلیک کنید");
+        html += `<button type="button" class="${cls.join(" ")}" data-action="toggle-holiday" data-day="${iso}" title="${esc(tip.join(" | "))}">${J.toFa(day)}</button>`;
+      } else {
+        const disabled = isPast || isHoliday;
+        html += `<button type="button" class="${cls.join(" ")}" data-action="day" data-day="${iso}" title="${esc(tip.join(" | "))}" ${disabled ? "disabled" : ""}>${J.toFa(day)}</button>`;
+      }
+    }
+    html += `</div>`;
+
+    html += `<div class="legend">
+      <span><i class="dot green"></i>تأییدشده</span>
+      <span><i class="dot amber"></i>${isAdmin ? "در انتظار بررسی" : "در انتظار تأیید شما"}</span>
+      ${isAdmin ? "" : `<span><i class="dot red"></i>رد شده (شما)</span><span><i class="dot indigo"></i>انتخاب شما</span>`}
+    </div>`;
+    if (isAdmin) html += `<div class="muted small holiday-hint">برای تعطیل یا کاری کردن هر روز، روی آن در تقویم کلیک کنید.</div>`;
+    return html;
+  }
+
+  function selectionInfo(d) {
+    const s = state.sel.start, e = state.sel.end;
+    if (!s) return `<span class="muted">روزی را از تقویم انتخاب کنید. برای چند روز، اول روز شروع و بعد روز پایان را انتخاب کنید.</span>`;
+    const clear = `<button class="btn ghost small" type="button" data-action="clear-selection">پاک کردن</button>`;
+    if (!e) return `<span><b>${longDate(s)}</b> <span class="muted">(یک روز) — برای چند روز، روز پایان را هم انتخاب کنید.</span>${clear}</span>`;
+    return `<span>از <b>${longDate(s)}</b> تا <b>${longDate(e)}</b> <span class="muted">(${J.toFa(dayCount(d, s, e))} روز)</span>${clear}</span>`;
+  }
+
+  function pickDay(iso) {
+    const { start, end } = state.sel;
+    if (!start || end !== null) {
+      state.sel = { start: iso, end: null };
+    } else if (iso < start) {
+      state.sel = { start: iso, end: null };
+    } else {
+      state.sel = { start, end: iso };
+    }
+    state.flash = null;
+    render();
+  }
+
+  /* ---------- employee view ---------- */
+
+  function renderEmployeeSide(d) {
+    const canSubmit = !!state.sel.start && !state.busy;
+    const q = d.quota;
+    let html = "";
+    if (state.pinSelfOpen) {
+      html += `<section class="card">
+        <h2>تغییر رمز ورود</h2>
+        <form data-form="pin-self" class="login-form">
+          <label class="field">رمز فعلی<input name="current_pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+          <label class="field">رمز جدید (۴ تا ۱۰ رقم)<input name="new_pin" type="password" inputmode="numeric" autocomplete="new-password" required></label>
+          <label class="field">تکرار رمز جدید<input name="confirm_pin" type="password" inputmode="numeric" autocomplete="new-password" required></label>
+          <div class="row">
+            <button class="btn primary small" type="submit">ذخیره رمز جدید</button>
+            <button class="btn ghost small" type="button" data-action="pin-self-cancel">انصراف</button>
+          </div>
+        </form>
+      </section>`;
+    }
+    html += `<section class="card">
+      <h2>درخواست مرخصی جدید</h2>
+      <div class="quota-box">
+        <div class="quota-line"><b>سهمیه مرخصی سال ${J.toFa(q.year)}</b>
+          <span class="badge ${q.remaining === 0 ? "red" : "green"}">باقی‌مانده: ${J.toFa(q.remaining)} روز</span>
+        </div>
+        <div class="muted small">سهمیه: ${J.toFa(q.total)} روز · مصرف‌شده (تأییدشده و در انتظار): ${J.toFa(q.used)} روز</div>
+      </div>
+      <div class="range-box">${selectionInfo(d)}</div>
+      ${state.sel.start && overlapsAccepted(d, state.sel.start, state.sel.end || state.sel.start)
+        ? `<div class="warn">این تاریخ‌ها با مرخصی تأییدشده هم‌پوشانی دارد. ممکن است این مرخصی تأیید نشود.</div>`
+        : ""}
+      <label class="field">توضیح (اختیاری)
+        <textarea id="note-input" rows="2" maxlength="500" placeholder="مثلاً: سفر خانوادگی">${esc(state.note)}</textarea>
+      </label>
+      <button class="btn primary block" type="button" data-action="submit-request" ${canSubmit ? "" : "disabled"}>ثبت درخواست</button>
+    </section>`;
+
+    html += `<section class="card"><h2>درخواست‌های من</h2>`;
+    if (!d.mine.length) {
+      html += `<p class="muted">هنوز درخواستی ثبت نکرده‌اید.</p>`;
+    } else {
+      html += `<ul class="list">`;
+      for (const r of d.mine) {
+        html += `<li class="item">
+          <div class="item-top"><b>${rangeText(r)}</b> ${badge(r.status)}</div>
+          <div class="muted small">${J.toFa(dayCount(d, r.start, r.end))} روز · ثبت: ${fmtDateTime(r.created_at)}</div>
+          ${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}
+          ${r.status === "pending" && overlapsAccepted(d, r.start, r.end) ? `<div class="warn">ممکن است این مرخصی تأیید نشود.</div>` : ""}
+          ${(r.status === "declined" || r.status === "canceled") && r.reason ? `<div class="reason">${r.status === "declined" ? "دلیل" : "توضیح"}: ${esc(r.reason)}</div>` : ""}
+          ${r.status === "pending" ? `<div class="row"><button class="btn ghost small danger" type="button" data-action="cancel-request" data-id="${r.id}">لغو درخواست</button></div>` : ""}
+        </li>`;
+      }
+      html += `</ul>`;
+    }
+    html += `</section>`;
+
+    html += `<section class="card"><h2>مرخصی‌های تأییدشده</h2>`;
+    if (!d.accepted.length) {
+      html += `<p class="muted">هنوز مرخصی تأییدشده‌ای وجود ندارد.</p>`;
+    } else {
+      html += `<ul class="list">`;
+      for (const r of d.accepted) {
+        html += `<li class="item accepted-item">
+          <div class="item-top"><b>${rangeText(r)}</b> ${badge("accepted")}</div>
+          <div class="who">${esc(r.name)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
+        </li>`;
+      }
+      html += `</ul>`;
+    }
+    html += `</section>`;
+    return html;
+  }
+
+  /* ---------- admin view ---------- */
+
+  function renderAdminSide(d) {
+    let html = `<section class="card"><h2>درخواست‌های در انتظار <span class="count">${J.toFa(d.pending.length)}</span></h2>`;
+    if (!d.pending.length) {
+      html += `<p class="muted">درخواست جدیدی در انتظار بررسی نیست.</p>`;
+    } else {
+      html += `<ul class="list">`;
+      for (const r of d.pending) {
+        const eq = d.employees.find((e) => e.id === r.employee_id);
+        html += `<li class="item">
+          <div class="item-top"><b>${esc(r.name)}</b> <span class="muted small">#${r.id}</span></div>
+          <div class="range"><b>${rangeText(r)}</b> <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
+          <div class="muted small">ثبت: ${fmtDateTime(r.created_at)}</div>
+          ${eq ? `<div class="muted small">سهمیه سال ${J.toFa(eq.year)}: ${J.toFa(eq.remaining)} روز باقی‌مانده از ${J.toFa(eq.quota_days)} روز</div>` : ""}
+          ${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}
+          ${state.declineId === r.id
+            ? `<div class="decline-box">
+                 <input type="text" id="decline-reason" maxlength="300" placeholder="دلیل رد (اختیاری)">
+                 <div class="row">
+                   <button class="btn danger small" type="button" data-action="decline-confirm" data-id="${r.id}">تأیید رد</button>
+                   <button class="btn ghost small" type="button" data-action="decline-cancel">انصراف</button>
+                 </div>
+               </div>`
+            : `<div class="row">
+                 <button class="btn primary small" type="button" data-action="decide-accept" data-id="${r.id}">تأیید</button>
+                 <button class="btn danger-ghost small" type="button" data-action="decide-decline" data-id="${r.id}">رد</button>
+               </div>`}
+        </li>`;
+      }
+      html += `</ul>`;
+    }
+    html += `</section>`;
+
+    html += `<section class="card"><h2>مرخصی‌های تأییدشده <span class="count">${J.toFa(d.accepted.length)}</span></h2>`;
+    if (!d.accepted.length) {
+      html += `<p class="muted">هنوز مرخصی تأییدشده‌ای وجود ندارد.</p>`;
+    } else {
+      html += `<ul class="list">`;
+      for (const r of d.accepted) {
+        html += `<li class="item accepted-item">
+          <div class="item-top"><b>${esc(r.name)}</b> ${badge("accepted")}</div>
+          <div class="range">${rangeText(r)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
+          ${r.decided_at ? `<div class="muted small">تأیید: ${fmtDateTime(r.decided_at)}</div>` : ""}
+          <div class="row"><button class="btn ghost small danger" type="button" data-action="cancel-accepted" data-id="${r.id}" data-name="${esc(r.name)}">لغو مرخصی</button></div>
+        </li>`;
+      }
+      html += `</ul>`;
+    }
+    html += `</section>`;
+
+    if (d.canceled.length) {
+      html += `<details class="card"><summary>مرخصی‌های لغو شده <span class="count">${J.toFa(d.canceled.length)}</span></summary><ul class="list">`;
+      for (const r of d.canceled.slice().reverse()) {
+        html += `<li class="item">
+          <div class="item-top"><b>${esc(r.name)}</b> ${badge("canceled")}</div>
+          <div class="range">${rangeText(r)}</div>
+          ${r.reason ? `<div class="reason">${esc(r.reason)}</div>` : ""}
+        </li>`;
+      }
+      html += `</ul></details>`;
+    }
+
+    if (d.declined.length) {
+      html += `<details class="card"><summary>درخواست‌های رد شده <span class="count">${J.toFa(d.declined.length)}</span></summary><ul class="list">`;
+      for (const r of d.declined.slice().reverse()) {
+        html += `<li class="item">
+          <div class="item-top"><b>${esc(r.name)}</b> ${badge("declined")}</div>
+          <div class="range">${rangeText(r)}</div>
+          ${r.reason ? `<div class="reason">${esc(r.reason)}</div>` : ""}
+        </li>`;
+      }
+      html += `</ul></details>`;
+    }
+
+    html += `<section class="card"><h2>کارمندان <span class="count">${J.toFa(d.employees.length)}</span></h2>`;
+    if (!d.employees.length) html += `<p class="muted">هنوز کارمندی اضافه نشده است.</p>`;
+    else {
+      html += `<ul class="list">`;
+      for (const e of d.employees) {
+        html += `<li class="item">
+          <div class="emp-line">
+            <b>${esc(e.name)}</b>
+            <span class="row">
+              <button class="btn ghost small" type="button" data-action="emp-quota-edit" data-id="${e.id}">سهمیه: ${J.toFa(e.quota_days)} روز</button>
+              <button class="btn ghost small" type="button" data-action="emp-pin-edit" data-id="${e.id}">تغییر رمز</button>
+              <button class="btn ghost small danger" type="button" data-action="emp-delete" data-id="${e.id}" data-name="${esc(e.name)}">حذف</button>
+            </span>
+          </div>
+          <div class="muted small">سال ${J.toFa(e.year)}: ${J.toFa(e.used)} روز مصرف‌شده · ${J.toFa(e.remaining)} روز باقی‌مانده</div>
+          ${state.quotaEditId === e.id
+            ? `<div class="decline-box">
+                 <input type="text" id="new-quota" inputmode="numeric" maxlength="3" placeholder="سهمیه سالانه (۰ تا ۳۶۶ روز)" value="${e.quota_days}">
+                 <div class="row">
+                   <button class="btn primary small" type="button" data-action="emp-quota-save" data-id="${e.id}">ذخیره</button>
+                   <button class="btn ghost small" type="button" data-action="emp-quota-cancel">انصراف</button>
+                 </div>
+               </div>`
+            : ""}
+          ${state.pinEditId === e.id
+            ? `<div class="decline-box">
+                 <input type="text" id="new-pin" inputmode="numeric" maxlength="10" placeholder="رمز جدید (۴ تا ۱۰ رقم)">
+                 <div class="row">
+                   <button class="btn primary small" type="button" data-action="emp-pin-save" data-id="${e.id}">ذخیره</button>
+                   <button class="btn ghost small" type="button" data-action="emp-pin-cancel">انصراف</button>
+                 </div>
+               </div>`
+            : ""}
+        </li>`;
+      }
+      html += `</ul>`;
+    }
+    if (state.addEmpOpen) {
+      html += `<form class="add-emp" data-form="add-employee">
+        <input name="name" type="text" maxlength="60" placeholder="نام و نام خانوادگی" autocomplete="off" required>
+        <input name="pin" type="text" inputmode="numeric" maxlength="10" placeholder="رمز ورود (۴ تا ۱۰ رقم)" autocomplete="off" required>
+        <input name="quota" type="text" inputmode="numeric" maxlength="3" placeholder="سهمیه مرخصی سالانه (روز) — پیش‌فرض ۲۶" autocomplete="off">
+        ${state.addEmpError ? `<div class="flash error">${esc(state.addEmpError)}</div>` : ""}
+        <div class="row">
+          <button class="btn primary small" type="submit">افزودن</button>
+          <button class="btn ghost small" type="button" data-action="emp-add-cancel">انصراف</button>
+        </div>
+      </form>`;
+    } else {
+      html += `<button class="btn ghost block" type="button" data-action="emp-add-show">+ افزودن کارمند</button>`;
+    }
+    html += `</section>`;
+    return html;
+  }
+
+  /* ---------- login ---------- */
+
+  function renderLogin() {
+    const isAdmin = state.loginTab === "admin";
+    const names = state.loginNames;
+    let form;
+    if (isAdmin) {
+      form = `<form data-form="login-admin" class="login-form">
+        <label class="field">رمز مدیر<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary block" type="submit">ورود مدیر</button>
+      </form>`;
+    } else {
+      form = `<form data-form="login-employee" class="login-form">
+        <label class="field">نام شما
+          <select name="name" required>
+            <option value="" disabled ${state.loginName ? "" : "selected"}>انتخاب کنید…</option>
+            ${names.map((n) => `<option value="${esc(n)}" ${n === state.loginName ? "selected" : ""}>${esc(n)}</option>`).join("")}
+          </select>
+        </label>
+        <label class="field">رمز ورود<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+        <button class="btn primary block" type="submit">ورود</button>
+        ${names.length ? "" : `<p class="muted small">هنوز کارمندی ثبت نشده است. مدیر ابتدا باید کارمندان را اضافه کند.</p>`}
+      </form>`;
+    }
+    return `<div class="login-wrap"><div class="card login-card">
+      <div class="login-logo">🌴</div>
+      <h1>مرخصی کارمندان</h1>
+      <p class="muted">سامانه ثبت و تأیید درخواست مرخصی</p>
+      <div class="tabs">
+        <button type="button" class="tab ${!isAdmin ? "active" : ""}" data-action="login-tab" data-tab="employee">کارمند</button>
+        <button type="button" class="tab ${isAdmin ? "active" : ""}" data-action="login-tab" data-tab="admin">مدیر</button>
+      </div>
+      ${form}
+      ${state.loginError ? `<div class="flash error">${esc(state.loginError)}</div>` : ""}
+    </div></div>`;
+  }
+
+  /* ---------- render ---------- */
+
+  function render() {
+    if (!state.data) {
+      app.innerHTML = renderLogin();
+      return;
+    }
+    const d = state.data;
+    app.innerHTML = `
+      <header class="topbar">
+        <div class="brand"><span class="logo">🌴</span> مرخصی کارمندان</div>
+        <div class="user">
+          ${d.role === "admin"
+            ? `<a class="btn ghost small" href="/api/export.csv">خروجی اکسل (CSV)</a>`
+            : `<button class="btn ghost small" type="button" data-action="pin-self-open">تغییر رمز</button>`}
+          <span class="chip">${d.role === "admin" ? "مدیر" : esc(d.name)}</span>
+          <button class="btn ghost small" type="button" data-action="logout">خروج</button>
+        </div>
+      </header>
+      <main class="layout">
+        <section class="card cal-card">
+          ${renderCalendar(d)}
+          ${d.role === "employee" ? `<div class="sel-info">${selectionInfo(d)}</div>` : ""}
+        </section>
+        <aside class="side">
+          ${state.flash ? `<div class="flash ${state.flash.type}">${state.flash.text}</div>` : ""}
+          ${d.role === "employee" ? renderEmployeeSide(d) : renderAdminSide(d)}
+        </aside>
+      </main>`;
+  }
+
+  /* ---------- actions ---------- */
+
+  async function loadLoginNames() {
+    try {
+      const r = await fetch("/api/login/employees");
+      const j = await r.json();
+      state.loginNames = j.names || [];
+    } catch {
+      state.loginNames = [];
+    }
+  }
+
+  async function refresh(force) {
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) {
+        if (res.status === 401 && state.data) { state.data = null; render(); }
+        return;
+      }
+      const data = await res.json();
+      const changed = JSON.stringify(data) !== JSON.stringify(state.data);
+      state.data = data;
+      if (changed || force) render();
+    } catch {}
+  }
+
+  function editing() {
+    const a = document.activeElement;
+    const typing = a && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName);
+    return state.declineId !== null || state.pinEditId !== null || state.quotaEditId !== null || state.pinSelfOpen || state.addEmpOpen || typing;
+  }
+
+  async function afterLogin(data) {
+    state.data = data;
+    state.loginError = "";
+    state.loginName = "";
+    state.flash = null;
+    state.declineId = null;
+    state.pinEditId = null;
+    state.quotaEditId = null;
+    state.pinSelfOpen = false;
+    state.addEmpOpen = false;
+    state.sel = { start: null, end: null };
+    state.note = "";
+    const t = J.today();
+    state.view = { jy: t.jy, jm: t.jm };
+    render();
+  }
+
+  async function submitRequest() {
+    const { start, end } = state.sel;
+    if (!start) return;
+    const res = await api("POST", "/api/requests", { start, end: end ?? start, note: state.note });
+    if (res.ok) {
+      const { overlap, ...data } = res.data;
+      state.data = data;
+      state.sel = { start: null, end: null };
+      state.note = "";
+      flash("ok", overlap
+        ? "درخواست شما ثبت شد و در انتظار بررسی مدیر است. ممکن است این مرخصی تأیید نشود."
+        : "درخواست شما ثبت شد و در انتظار بررسی مدیر است.");
+    } else {
+      flash("error", errText(res));
+    }
+    render();
+  }
+
+  async function decide(id, action, reason) {
+    const res = await api("POST", `/api/requests/${id}/decide`, { action, reason: reason || "" });
+    if (res.ok) {
+      state.data = res.data;
+      if (action === "accept") {
+        flash("ok", "درخواست تأیید شد و برای همه کارمندان نمایش داده می‌شود.");
+      } else if (action === "decline") {
+        flash("ok", "درخواست رد شد.");
+      } else {
+        flash("ok", "مرخصی لغو شد و تاریخ‌های آن برای درخواست‌های جدید آزاد شد.");
+      }
+      render();
+    } else {
+      flash("error", errText(res));
+      if (res.status === 409) { await refresh(true); return; }
+      render();
+    }
+  }
+
+  app.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-action]");
+    if (!btn || btn.disabled) return;
+    const action = btn.dataset.action;
+
+    if (action === "login-tab") {
+      state.loginTab = btn.dataset.tab;
+      state.loginError = "";
+      render();
+      return;
+    }
+    if (action === "logout") {
+      await api("POST", "/api/logout");
+      state.data = null;
+      state.flash = null;
+      state.sel = { start: null, end: null };
+      state.note = "";
+      state.declineId = null;
+      state.pinEditId = null;
+      state.quotaEditId = null;
+      state.pinSelfOpen = false;
+      state.addEmpOpen = false;
+      await loadLoginNames();
+      render();
+      return;
+    }
+    if (action === "nav") {
+      const nav = btn.dataset.nav;
+      if (nav === "today") {
+        const t = J.today();
+        state.view = { jy: t.jy, jm: t.jm };
+      } else {
+        let { jy, jm } = state.view;
+        if (nav === "prev") { jm--; if (jm < 1) { jm = 12; jy--; } }
+        else { jm++; if (jm > 12) { jm = 1; jy++; } }
+        state.view = { jy, jm };
+      }
+      render();
+      return;
+    }
+    if (action === "day") { pickDay(btn.dataset.day); return; }
+    if (action === "toggle-holiday") {
+      const res = await api("POST", "/api/holidays/toggle", { day: btn.dataset.day });
+      if (res.ok) {
+        state.data = res.data;
+        flash("ok", holidayOf(res.data, btn.dataset.day).holiday ? "این روز تعطیل شد." : "این روز کاری شد.");
+      } else flash("error", errText(res));
+      render();
+      return;
+    }
+    if (action === "clear-selection") { state.sel = { start: null, end: null }; render(); return; }
+    if (action === "submit-request") { await submitRequest(); return; }
+    if (action === "cancel-request") {
+      const res = await api("DELETE", `/api/requests/${btn.dataset.id}`);
+      if (res.ok) { state.data = res.data; flash("ok", "درخواست لغو شد."); } else flash("error", errText(res));
+      render();
+      return;
+    }
+    if (action === "decide-accept") { await decide(btn.dataset.id, "accept"); return; }
+    if (action === "cancel-accepted") {
+      const name = btn.dataset.name;
+      if (!confirm(`مرخصی «${name}» لغو شود؟ تاریخ‌ها از تقویم همه پاک می‌شود و می‌توان دوباره برای آن‌ها درخواست داد.`)) return;
+      await decide(btn.dataset.id, "cancel");
+      return;
+    }
+    if (action === "decide-decline") {
+      state.declineId = Number(btn.dataset.id);
+      render();
+      const el = document.getElementById("decline-reason");
+      if (el) el.focus();
+      return;
+    }
+    if (action === "decline-cancel") { state.declineId = null; render(); return; }
+    if (action === "decline-confirm") {
+      const input = document.getElementById("decline-reason");
+      const reason = input ? input.value : "";
+      state.declineId = null;
+      await decide(btn.dataset.id, "decline", reason);
+      return;
+    }
+    if (action === "pin-self-open") {
+      state.pinSelfOpen = true;
+      state.flash = null;
+      render();
+      const el = app.querySelector('input[name="current_pin"]');
+      if (el) el.focus();
+      return;
+    }
+    if (action === "pin-self-cancel") { state.pinSelfOpen = false; render(); return; }
+    if (action === "emp-quota-edit") {
+      state.quotaEditId = Number(btn.dataset.id);
+      state.pinEditId = null;
+      render();
+      const el = document.getElementById("new-quota");
+      if (el) { el.focus(); el.select(); }
+      return;
+    }
+    if (action === "emp-quota-cancel") { state.quotaEditId = null; render(); return; }
+    if (action === "emp-quota-save") {
+      const input = document.getElementById("new-quota");
+      const quota = J.normalizeDigits(input ? input.value.trim() : "");
+      if (!/^\d{1,3}$/.test(quota) || Number(quota) > 366) { flash("error", "سهمیه باید عددی بین ۰ تا ۳۶۶ روز باشد."); render(); return; }
+      const res = await api("POST", `/api/employees/${btn.dataset.id}/quota`, { quota });
+      if (res.ok) { state.data = res.data; state.quotaEditId = null; flash("ok", "سهمیه مرخصی تغییر کرد."); render(); }
+      else { flash("error", errText(res)); render(); }
+      return;
+    }
+    if (action === "emp-add-show") { state.addEmpOpen = true; state.addEmpError = ""; render(); return; }
+    if (action === "emp-add-cancel") { state.addEmpOpen = false; state.addEmpError = ""; render(); return; }
+    if (action === "emp-pin-edit") {
+      state.pinEditId = Number(btn.dataset.id);
+      state.quotaEditId = null;
+      render();
+      const el = document.getElementById("new-pin");
+      if (el) el.focus();
+      return;
+    }
+    if (action === "emp-pin-cancel") { state.pinEditId = null; render(); return; }
+    if (action === "emp-pin-save") {
+      const input = document.getElementById("new-pin");
+      const pin = J.normalizeDigits(input ? input.value.trim() : "");
+      if (!/^\d{4,10}$/.test(pin)) { flash("error", "رمز باید ۴ تا ۱۰ رقم باشد."); render(); return; }
+      const res = await api("POST", `/api/employees/${btn.dataset.id}/pin`, { pin });
+      if (res.ok) { state.data = res.data; state.pinEditId = null; flash("ok", "رمز ورود تغییر کرد."); render(); }
+      else { flash("error", errText(res)); render(); }
+      return;
+    }
+    if (action === "emp-delete") {
+      const name = btn.dataset.name;
+      if (!confirm(`کارمند «${name}» و همه درخواست‌های او حذف شود؟`)) return;
+      const res = await api("DELETE", `/api/employees/${btn.dataset.id}`);
+      if (res.ok) { state.data = res.data; flash("ok", `«${name}» حذف شد.`); render(); }
+      else { flash("error", errText(res)); render(); }
+      return;
+    }
+  });
+
+  app.addEventListener("submit", async (e) => {
+    const form = e.target;
+    const kind = form.dataset.form;
+    if (!kind) return;
+    e.preventDefault();
+    const fd = new FormData(form);
+
+    if (kind === "login-employee") {
+      const name = String(fd.get("name") || "");
+      const pin = J.normalizeDigits(String(fd.get("pin") || "").trim());
+      state.loginName = name;
+      const res = await api("POST", "/api/login", { name, pin });
+      if (res.ok) await afterLogin(res.data);
+      else { state.loginError = errText(res); render(); }
+      return;
+    }
+    if (kind === "login-admin") {
+      const password = String(fd.get("password") || "");
+      const res = await api("POST", "/api/admin/login", { password });
+      if (res.ok) await afterLogin(res.data);
+      else { state.loginError = errText(res); render(); }
+      return;
+    }
+    if (kind === "pin-self") {
+      const currentPin = J.normalizeDigits(String(fd.get("current_pin") || "").trim());
+      const newPin = J.normalizeDigits(String(fd.get("new_pin") || "").trim());
+      const confirmPin = J.normalizeDigits(String(fd.get("confirm_pin") || "").trim());
+      if (!/^\d{4,10}$/.test(newPin)) { flash("error", "رمز جدید باید ۴ تا ۱۰ رقم باشد."); render(); return; }
+      if (newPin !== confirmPin) { flash("error", "تکرار رمز جدید با آن یکی نیست."); render(); return; }
+      if (newPin === currentPin) { flash("error", "رمز جدید باید با رمز فعلی فرق داشته باشد."); render(); return; }
+      const res = await api("POST", "/api/me/pin", { current_pin: currentPin, new_pin: newPin });
+      if (res.ok) {
+        state.data = res.data;
+        state.pinSelfOpen = false;
+        flash("ok", "رمز ورود شما تغییر کرد. از این به بعد با رمز جدید وارد شوید.");
+      } else {
+        flash("error", errText(res));
+      }
+      render();
+      return;
+    }
+    if (kind === "add-employee") {
+      const name = String(fd.get("name") || "").trim();
+      const pin = J.normalizeDigits(String(fd.get("pin") || "").trim());
+      const quota = J.normalizeDigits(String(fd.get("quota") || "").trim());
+      const body = { name, pin };
+      if (quota !== "") body.quota = quota;
+      const res = await api("POST", "/api/employees", body);
+      if (res.ok) {
+        state.data = res.data;
+        state.addEmpOpen = false;
+        state.addEmpError = "";
+        flash("ok", `کارمند «${name}» اضافه شد.`);
+      } else {
+        state.addEmpError = errText(res);
+      }
+      render();
+    }
+  });
+
+  app.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.id === "note-input") state.note = t.value;
+  });
+  app.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.tagName === "SELECT" && t.name === "name") state.loginName = t.value;
+  });
+
+  /* ---------- boot ---------- */
+
+  async function boot() {
+    const t = J.today();
+    state.view = { jy: t.jy, jm: t.jm };
+    await loadLoginNames();
+    try {
+      const res = await fetch("/api/state");
+      if (res.ok) state.data = await res.json();
+    } catch {}
+    render();
+    setInterval(() => { if (state.data && !editing()) refresh(false); }, 10000);
+    window.addEventListener("focus", () => { if (state.data && !editing()) refresh(false); });
+  }
+
+  boot();
+})();
