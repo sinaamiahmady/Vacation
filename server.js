@@ -453,13 +453,38 @@ async function handleApi(req, url) {
     return json(buildState(s));
   }
 
-  /* admin: CSV export of all requests */
+  /* admin: CSV export of all requests, with optional filters: year (Jalali), employee_id, status */
   if (p === "/api/export.csv" && method === "GET") {
     if (s.role !== "admin") return fail(403, "دسترسی ندارید.");
     const overrides = loadHolidayOverrides();
-    const rows = db
-      .query(`SELECT ${REQUEST_COLS} FROM requests r JOIN employees e ON e.id = r.employee_id ORDER BY r.start_date, r.id`)
-      .all();
+    const statusList = ["pending", "accepted", "declined", "canceled"];
+    const where = [];
+    const params = [];
+    const yearRaw = url.searchParams.get("year");
+    let year = null;
+    if (yearRaw !== null && yearRaw !== "") {
+      const y = normalizeDigits(yearRaw.trim());
+      if (!/^\d{4}$/.test(y) || Number(y) < 1300 || Number(y) > 1500) return fail(400, "پارامتر سال نامعتبر است.");
+      year = Number(y);
+      const yr = jalaliYearRange(year);
+      where.push("r.start_date <= ? AND r.end_date >= ?");
+      params.push(yr.end, yr.start);
+    }
+    const empRaw = url.searchParams.get("employee_id");
+    if (empRaw !== null && empRaw !== "") {
+      const idRaw = normalizeDigits(empRaw.trim());
+      if (!/^\d+$/.test(idRaw)) return fail(400, "پارامتر کارمند نامعتبر است.");
+      where.push("r.employee_id = ?");
+      params.push(Number(idRaw));
+    }
+    const statusRaw = url.searchParams.get("status");
+    if (statusRaw !== null && statusRaw !== "") {
+      if (!statusList.includes(statusRaw)) return fail(400, "پارامتر وضعیت نامعتبر است.");
+      where.push("r.status = ?");
+      params.push(statusRaw);
+    }
+    const sql = `SELECT ${REQUEST_COLS} FROM requests r JOIN employees e ON e.id = r.employee_id${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY r.start_date, r.id`;
+    const rows = params.length ? db.query(sql).all(...params) : db.query(sql).all();
     const statusFa = { pending: "در انتظار", accepted: "تأیید شده", declined: "رد شده", canceled: "لغو شده" };
     const cell = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
     const lines = [
@@ -473,7 +498,7 @@ async function handleApi(req, url) {
         jalaliDate(r.end),
         r.start,
         r.end,
-        countWorkdays(r.start, r.end, overrides),
+        year ? daysInJalaliYear(r.start, r.end, year, overrides) : countWorkdays(r.start, r.end, overrides),
         statusFa[r.status] || r.status,
         r.note,
         r.reason,
@@ -483,7 +508,12 @@ async function handleApi(req, url) {
     }
     const csv = "\uFEFF" + lines.map((cols) => cols.map(cell).join(",")).join("\r\n") + "\r\n";
     const t = J.today();
-    const filename = `vacations-${t.jy}-${pad2(t.jm)}-${pad2(t.jd)}.csv`;
+    const parts = ["vacations"];
+    if (year) parts.push(String(year));
+    if (empRaw !== null && empRaw !== "") parts.push(`emp${Number(normalizeDigits(empRaw.trim()))}`);
+    if (statusRaw) parts.push(statusRaw);
+    parts.push(`${t.jy}-${pad2(t.jm)}-${pad2(t.jd)}`);
+    const filename = `${parts.join("-")}.csv`;
     return new Response(csv, {
       status: 200,
       headers: {

@@ -22,6 +22,7 @@
     busy: false,
     addEmpOpen: false,
     addEmpError: "",
+    report: { year: "", employee_id: "", status: "" },
   };
 
   /* ---------- helpers ---------- */
@@ -74,6 +75,55 @@
   function todayISO() { const t = J.today(); return J.toISO(t.jy, t.jm, t.jd); }
   function overlapsAccepted(d, start, end) {
     return d.accepted.some((r) => r.start <= end && r.end >= start);
+  }
+  function allRequests(d) {
+    return [...d.pending, ...d.accepted, ...d.declined, ...d.canceled];
+  }
+  const STATUS_FA = { pending: "در انتظار", accepted: "تأیید شده", declined: "رد شده", canceled: "لغو شده" };
+  function reportFiltered(d) {
+    const f = state.report;
+    const rows = allRequests(d);
+    const years = new Set();
+    for (const r of rows) {
+      const y1 = J.fromISO(r.start).jy;
+      const y2 = J.fromISO(r.end).jy;
+      for (let y = y1; y <= y2; y++) years.add(y);
+    }
+    years.add(J.today().jy);
+    const yearList = [...years].sort((a, b) => b - a);
+    const list = rows.filter((r) => {
+      if (f.employee_id && String(r.employee_id) !== String(f.employee_id)) return false;
+      if (f.status && r.status !== f.status) return false;
+      if (f.year) {
+        const jy = Number(f.year);
+        const a = J.toISO(jy, 1, 1);
+        const b = J.toISO(jy, 12, J.monthLength(jy, 12));
+        if (r.start > b || r.end < a) return false;
+      }
+      return true;
+    }).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.id - b.id));
+    return { rows: list, years: yearList };
+  }
+  /* Days of request r. When a year filter is active, only days inside that Jalali year count. */
+  function reportDays(d, r) {
+    let a = r.start, b = r.end;
+    if (state.report.year) {
+      const jy = Number(state.report.year);
+      const ys = J.toISO(jy, 1, 1);
+      const ye = J.toISO(jy, 12, J.monthLength(jy, 12));
+      if (a < ys) a = ys;
+      if (b > ye) b = ye;
+    }
+    return a > b ? 0 : dayCount(d, a, b);
+  }
+  function reportExportHref() {
+    const f = state.report;
+    const qs = new URLSearchParams();
+    if (f.year) qs.set("year", f.year);
+    if (f.employee_id) qs.set("employee_id", f.employee_id);
+    if (f.status) qs.set("status", f.status);
+    const q = qs.toString();
+    return "/api/export.csv" + (q ? "?" + q : "");
   }
 
   async function api(method, path, body) {
@@ -284,6 +334,52 @@
     return html;
   }
 
+  /* ---------- admin report ---------- */
+
+  function renderReport(d) {
+    const f = state.report;
+    const { rows, years } = reportFiltered(d);
+    const totalDays = rows.reduce((sum, r) => sum + reportDays(d, r), 0);
+    const yearOpts = [`<option value="">همه سال‌ها</option>`]
+      .concat(years.map((y) => `<option value="${y}" ${String(y) === f.year ? "selected" : ""}>${J.toFa(y)}</option>`))
+      .join("");
+    const empOpts = [`<option value="">همه کارمندان</option>`]
+      .concat(d.employees.map((e) => `<option value="${e.id}" ${String(e.id) === String(f.employee_id) ? "selected" : ""}>${esc(e.name)}</option>`))
+      .join("");
+    const statusOpts = [`<option value="">همه وضعیت‌ها</option>`]
+      .concat(Object.entries(STATUS_FA).map(([k, v]) => `<option value="${k}" ${k === f.status ? "selected" : ""}>${v}</option>`))
+      .join("");
+
+    let html = `<section class="card">
+      <h2>گزارش مرخصی‌ها <span class="count">${J.toFa(rows.length)} درخواست · ${J.toFa(totalDays)} روز کاری</span></h2>
+      <div class="report-filters">
+        <label class="field">سال<select data-report="year">${yearOpts}</select></label>
+        <label class="field">کارمند<select data-report="employee_id">${empOpts}</select></label>
+        <label class="field">وضعیت<select data-report="status">${statusOpts}</select></label>
+        <a class="btn primary small" href="${reportExportHref()}">خروجی اکسل (CSV)</a>
+      </div>`;
+    if (!rows.length) {
+      html += `<p class="muted">درخواستی با این فیلترها وجود ندارد.</p>`;
+    } else {
+      html += `<div class="report-scroll"><table class="report-table">
+        <thead><tr><th>کارمند</th><th>از</th><th>تا</th><th>روز</th><th>وضعیت</th><th>توضیح</th></tr></thead><tbody>`;
+      for (const r of rows) {
+        const note = [r.note, r.reason ? `${r.status === "declined" ? "دلیل" : r.status === "canceled" ? "توضیح" : ""}: ${r.reason}` : ""].filter(Boolean).join(" | ");
+        html += `<tr>
+          <td>${esc(r.name)}</td>
+          <td>${longDate(r.start)}</td>
+          <td>${longDate(r.end)}</td>
+          <td>${J.toFa(reportDays(d, r))}</td>
+          <td>${badge(r.status)}</td>
+          <td class="rnote">${esc(note)}</td>
+        </tr>`;
+      }
+      html += `</tbody></table></div>`;
+    }
+    html += `</section>`;
+    return html;
+  }
+
   /* ---------- admin view ---------- */
 
   function renderAdminSide(d) {
@@ -464,7 +560,7 @@
         <div class="brand"><span class="logo">🌴</span> مرخصی کارمندان</div>
         <div class="user">
           ${d.role === "admin"
-            ? `<a class="btn ghost small" href="/api/export.csv">خروجی اکسل (CSV)</a>`
+            ? `<a class="btn ghost small" href="/api/export.csv">خروجی اکسل (همه)</a>`
             : `<button class="btn ghost small" type="button" data-action="pin-self-open">تغییر رمز</button>`}
           <span class="chip">${d.role === "admin" ? "مدیر" : esc(d.name)}</span>
           <button class="btn ghost small" type="button" data-action="logout">خروج</button>
@@ -480,6 +576,9 @@
           ${d.role === "employee" ? renderEmployeeSide(d) : renderAdminSide(d)}
         </aside>
       </main>`;
+    if (d.role === "admin") {
+      app.innerHTML += `<div class="report-wrap">${renderReport(d)}</div>`;
+    }
   }
 
   /* ---------- actions ---------- */
@@ -524,6 +623,7 @@
     state.quotaEditId = null;
     state.pinSelfOpen = false;
     state.addEmpOpen = false;
+    state.report = { year: "", employee_id: "", status: "" };
     state.sel = { start: null, end: null };
     state.note = "";
     const t = J.today();
@@ -590,6 +690,7 @@
       state.quotaEditId = null;
       state.pinSelfOpen = false;
       state.addEmpOpen = false;
+      state.report = { year: "", employee_id: "", status: "" };
       await loadLoginNames();
       render();
       return;
@@ -772,6 +873,10 @@
   app.addEventListener("change", (e) => {
     const t = e.target;
     if (t.tagName === "SELECT" && t.name === "name") state.loginName = t.value;
+    if (t.dataset && t.dataset.report) {
+      state.report[t.dataset.report] = t.value;
+      render();
+    }
   });
 
   /* ---------- boot ---------- */

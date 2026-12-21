@@ -36,7 +36,7 @@ To let other computers in your office use the app, double-click `start-network.c
 
 - **Holidays:** Thursdays and Fridays are company holidays. Official Iranian holidays of 1405 and 1406 are also added. Holidays cannot be selected and are not counted as vacation days or in the quota. In the manager calendar, click any day to make it a holiday or a working day (for example, a working Thursday or an extra holiday).
 - **Yearly quota:** each employee has a quota of vacation days per Jalali year (default 26). The manager sets it when adding the employee or later with the «سهمیه» button. Pending and accepted requests use the quota; declined and canceled requests do not.
-- **CSV export:** the manager can download all requests as a CSV file (opens in Excel) with the «خروجی اکسل (CSV)» button.
+- **CSV export and report:** the manager sees a «گزارش مرخصی‌ها» table with all requests and can filter by year (Jalali), employee and status. The «خروجی اکسل (CSV)» button downloads the filtered rows as a CSV file (opens in Excel). The top bar button «خروجی اکسل (همه)» downloads all requests without filters. When a year filter is active, the day count in the report and the CSV only counts days inside that year.
 - **Change own PIN:** each employee can change their PIN with the «تغییر رمز» button.
 - **Cancel an accepted vacation:** the manager can cancel an accepted vacation. The dates are freed again.
 

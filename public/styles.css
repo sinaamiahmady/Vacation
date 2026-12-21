@@ -149,6 +149,19 @@ details.card[open] summary::before { content: "▾"; }
 .flash.error { background: var(--red-bg); color: var(--red); }
 .login-form .flash { margin-top: 12px; text-align: right; }
 
+/* report */
+.report-wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px 40px; }
+.report-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
+.report-filters .field { margin-bottom: 0; min-width: 150px; }
+.report-filters .field select { min-width: 150px; }
+.report-scroll { overflow-x: auto; }
+.report-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.report-table th, .report-table td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.report-table th { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+.report-table td { white-space: nowrap; }
+.report-table td.rnote { white-space: normal; min-width: 160px; }
+.report-table tr:last-child td { border-bottom: 0; }
+
 /* login */
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .login-card { width: 100%; max-width: 400px; padding: 28px; text-align: center; }
@@ -162,6 +175,7 @@ details.card[open] summary::before { content: "▾"; }
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; padding: 14px; }
+  .report-wrap { padding: 0 14px 30px; }
   .cal-card { position: static; }
   .topbar { padding: 10px 14px; }
 }
