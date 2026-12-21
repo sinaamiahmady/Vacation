@@ -117,6 +117,9 @@ const employeeColumns = db.query("PRAGMA table_info(employees)").all().map((c) =
 if (!employeeColumns.includes("quota_days")) {
   db.exec(`ALTER TABLE employees ADD COLUMN quota_days INTEGER NOT NULL DEFAULT ${DEFAULT_QUOTA_DAYS}`);
 }
+if (!employeeColumns.includes("photo")) {
+  db.exec("ALTER TABLE employees ADD COLUMN photo TEXT NOT NULL DEFAULT ''");
+}
 
 /* ---------- helpers ---------- */
 
@@ -274,15 +277,17 @@ function buildState(s) {
     }
     accepted.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.id - b.id));
     const jyNow = J.today().jy;
+    const photos = {};
     const employees = db
-      .query("SELECT id, name, quota_days, created_at FROM employees")
+      .query("SELECT id, name, quota_days, photo, created_at FROM employees")
       .all()
-      .map((e) => {
+      .map(({ photo, ...e }) => {
+        if (photo) photos[e.id] = photo;
         const used = usedDaysByYear(e.id, overrides).get(jyNow) || 0;
         return { ...e, year: jyNow, used, remaining: Math.max(0, e.quota_days - used) };
       })
       .sort((a, b) => a.name.localeCompare(b.name, "fa"));
-    return { role: "admin", name: s.name, pending, accepted, declined, canceled, employees, holidays };
+    return { role: "admin", name: s.name, pending, accepted, declined, canceled, employees, photos, holidays };
   }
   const accepted = db
     .query(
@@ -301,7 +306,9 @@ function buildState(s) {
   const total = quotaOf(s.employee_id);
   const used = usedDaysByYear(s.employee_id, overrides).get(jyNow) || 0;
   const quota = { year: jyNow, total, used, remaining: Math.max(0, total - used) };
-  return { role: "employee", name: s.name, accepted, mine, quota, holidays };
+  const photos = {};
+  for (const row of db.query("SELECT id, photo FROM employees WHERE photo <> ''").all()) photos[row.id] = row.photo;
+  return { role: "employee", name: s.name, employee_id: s.employee_id, accepted, mine, quota, photos, holidays };
 }
 
 /* ---------- API ---------- */
@@ -593,6 +600,26 @@ async function handleApi(req, url) {
     const emp = db.query("SELECT id FROM employees WHERE id = ?").get(id);
     if (!emp) return fail(404, "کارمند پیدا نشد.");
     db.query("UPDATE employees SET quota_days = ? WHERE id = ?").run(Number(qRaw), id);
+    return json(buildState(s));
+  }
+
+  /* admin: set or remove an employee photo (small data URL, e.g. image/jpeg) */
+  const photoM = p.match(/^\/api\/employees\/(\d+)\/photo$/);
+  if (photoM && method === "POST") {
+    if (s.role !== "admin") return fail(403, "دسترسی ندارید.");
+    const id = Number(photoM[1]);
+    const emp = db.query("SELECT id FROM employees WHERE id = ?").get(id);
+    if (!emp) return fail(404, "کارمند پیدا نشد.");
+    const photo = String(body.photo || "");
+    if (photo === "") {
+      db.query("UPDATE employees SET photo = '' WHERE id = ?").run(id);
+      return json(buildState(s));
+    }
+    const m = photo.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) return fail(400, "فقط عکس PNG، JPG یا WebP مجاز است.");
+    const size = Buffer.from(m[2], "base64").length;
+    if (size > 400 * 1024) return fail(400, "حجم عکس باید کمتر از ۴۰۰ کیلوبایت باشد.");
+    db.query("UPDATE employees SET photo = ? WHERE id = ?").run(photo, id);
     return json(buildState(s));
   }
 

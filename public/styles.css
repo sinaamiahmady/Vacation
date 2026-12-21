@@ -84,6 +84,7 @@ a.btn { text-decoration: none; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .cal-wd { text-align: center; font-size: .8rem; font-weight: 700; color: var(--muted); padding: 2px 0 6px; }
 .day {
+  position: relative;
   height: 46px; border-radius: 10px; border: 1px solid transparent; background: #f8fafc;
   display: flex; align-items: center; justify-content: center; font-size: .95rem; font-weight: 500;
   padding: 0; margin: 0; color: var(--ink);
@@ -115,6 +116,15 @@ button.day:disabled { cursor: not-allowed; }
 .emp-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #dbeafe; color: #1e40af; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: .88rem; }
 .link-btn { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 700; color: var(--primary-dark); cursor: pointer; text-decoration: underline dotted; }
 .link-btn:hover, .link-btn.active { color: var(--primary); text-decoration: underline solid; }
+.emp-link { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+.emp-link:hover, .emp-link.active { text-decoration: none; }
+.emp-link:hover span, .emp-link.active span { text-decoration: underline solid; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; border: 1px solid var(--line); background: #eef2ff; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: var(--primary-dark); font-size: .9rem; }
+.avatar.sm { width: 22px; height: 22px; font-size: .72rem; }
+.day-avs { position: absolute; top: 2px; inset-inline-start: 2px; display: flex; gap: 1px; line-height: 1; }
+.avatar.day-av { width: 15px; height: 15px; font-size: 8px; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(15, 23, 42, .08); }
+.avatar.day-av-more { background: #fff; color: #334155; }
+.user-chip { display: inline-flex; align-items: center; gap: 6px; }
 .sel-info { margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px dashed var(--line); border-radius: 12px; font-size: .9rem; }
 .sel-info .btn { margin-inline-start: 6px; }
 

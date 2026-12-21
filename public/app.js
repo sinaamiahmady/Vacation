@@ -117,9 +117,19 @@
     }
     return a > b ? 0 : dayCount(d, a, b);
   }
-  function empBtn(id, name) {
+  function photoOf(d, id) {
+    return (d && d.photos && d.photos[id]) || "";
+  }
+  function avatar(d, id, name, extra) {
+    const cls = "avatar" + (extra ? " " + extra : "");
+    const p = photoOf(d, id);
+    if (p) return `<img class="${cls}" src="${p}" alt="">`;
+    const ch = String(name || "?").trim().charAt(0) || "?";
+    return `<span class="${cls} avatar-ph" aria-hidden="true">${esc(ch)}</span>`;
+  }
+  function empBtn(d, id, name) {
     const active = state.empSel && String(state.empSel.id) === String(id);
-    return `<button class="link-btn${active ? " active" : ""}" type="button" data-action="pick-employee" data-id="${id}" data-name="${esc(name)}">${esc(name)}</button>`;
+    return `<button class="link-btn emp-link${active ? " active" : ""}" type="button" data-action="pick-employee" data-id="${id}" data-name="${esc(name)}">${avatar(d, id, name)}<span>${esc(name)}</span></button>`;
   }
   function requestsOfEmployee(d, id) {
     return d.accepted.filter((r) => String(r.employee_id) === String(id));
@@ -197,6 +207,18 @@
         for (let n = a; n <= b; n++) empDays.add(J.fromDayNumber(n));
       }
     }
+    /* photos of accepted vacations per day (only the selected employee when one is picked) */
+    const acceptedByDay = new Map();
+    for (const r of data.accepted) {
+      if (empSel && String(r.employee_id) !== String(empSel.id)) continue;
+      const a = J.dayNumber(r.start), b = J.dayNumber(r.end);
+      for (let n = a; n <= b; n++) {
+        const iso = J.fromDayNumber(n);
+        let arr = acceptedByDay.get(iso);
+        if (!arr) { arr = []; acceptedByDay.set(iso, arr); }
+        if (!arr.some((x) => String(x.id) === String(r.employee_id))) arr.push({ id: r.employee_id, name: r.name });
+      }
+    }
     const selStart = state.sel.start;
     const selEnd = state.sel.end || state.sel.start;
 
@@ -241,12 +263,16 @@
       for (const m of mk) tip.push(m.label);
       if (empSel && empDays.has(iso)) tip.push(`مرخصی ${empSel.name}`);
 
+      const avs = acceptedByDay.get(iso) || [];
+      const avHtml = avs.length
+        ? `<span class="day-avs">${avs.slice(0, 3).map((x) => avatar(data, x.id, x.name, "day-av")).join("")}${avs.length > 3 ? `<span class="avatar day-av day-av-more">+${J.toFa(avs.length - 3)}</span>` : ""}</span>`
+        : "";
       if (isAdmin) {
         tip.push("برای تعطیل یا کاری کردن کلیک کنید");
-        html += `<button type="button" class="${cls.join(" ")}" data-action="toggle-holiday" data-day="${iso}" title="${esc(tip.join(" | "))}">${J.toFa(day)}</button>`;
+        html += `<button type="button" class="${cls.join(" ")}" data-action="toggle-holiday" data-day="${iso}" title="${esc(tip.join(" | "))}">${avHtml}${J.toFa(day)}</button>`;
       } else {
         const disabled = isPast || isHoliday;
-        html += `<button type="button" class="${cls.join(" ")}" data-action="day" data-day="${iso}" title="${esc(tip.join(" | "))}" ${disabled ? "disabled" : ""}>${J.toFa(day)}</button>`;
+        html += `<button type="button" class="${cls.join(" ")}" data-action="day" data-day="${iso}" title="${esc(tip.join(" | "))}" ${disabled ? "disabled" : ""}>${avHtml}${J.toFa(day)}</button>`;
       }
     }
     html += `</div>`;
@@ -347,7 +373,7 @@
       for (const r of d.accepted) {
         html += `<li class="item accepted-item">
           <div class="item-top"><b>${rangeText(r)}</b> ${badge("accepted")}</div>
-          <div class="who">${empBtn(r.employee_id, r.name)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
+          <div class="who">${empBtn(d, r.employee_id, r.name)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
         </li>`;
       }
       html += `</ul>`;
@@ -388,7 +414,7 @@
       for (const r of rows) {
         const note = [r.note, r.reason ? `${r.status === "declined" ? "دلیل" : r.status === "canceled" ? "توضیح" : ""}: ${r.reason}` : ""].filter(Boolean).join(" | ");
         html += `<tr>
-          <td>${empBtn(r.employee_id, r.name)}</td>
+          <td>${empBtn(d, r.employee_id, r.name)}</td>
           <td>${longDate(r.start)}</td>
           <td>${longDate(r.end)}</td>
           <td>${J.toFa(reportDays(d, r))}</td>
@@ -413,7 +439,7 @@
       for (const r of d.pending) {
         const eq = d.employees.find((e) => e.id === r.employee_id);
         html += `<li class="item">
-          <div class="item-top"><b>${empBtn(r.employee_id, r.name)}</b> <span class="muted small">#${r.id}</span></div>
+          <div class="item-top"><b>${empBtn(d, r.employee_id, r.name)}</b> <span class="muted small">#${r.id}</span></div>
           <div class="range"><b>${rangeText(r)}</b> <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
           <div class="muted small">ثبت: ${fmtDateTime(r.created_at)}</div>
           ${eq ? `<div class="muted small">سهمیه سال ${J.toFa(eq.year)}: ${J.toFa(eq.remaining)} روز باقی‌مانده از ${J.toFa(eq.quota_days)} روز</div>` : ""}
@@ -443,7 +469,7 @@
       html += `<ul class="list">`;
       for (const r of d.accepted) {
         html += `<li class="item accepted-item">
-          <div class="item-top"><b>${empBtn(r.employee_id, r.name)}</b> ${badge("accepted")}</div>
+          <div class="item-top"><b>${empBtn(d, r.employee_id, r.name)}</b> ${badge("accepted")}</div>
           <div class="range">${rangeText(r)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
           ${r.decided_at ? `<div class="muted small">تأیید: ${fmtDateTime(r.decided_at)}</div>` : ""}
           <div class="row"><button class="btn ghost small danger" type="button" data-action="cancel-accepted" data-id="${r.id}" data-name="${esc(r.name)}">لغو مرخصی</button></div>
@@ -484,13 +510,16 @@
       for (const e of d.employees) {
         html += `<li class="item">
           <div class="emp-line">
-            <b>${empBtn(e.id, e.name)}</b>
+            <b>${empBtn(d, e.id, e.name)}</b>
             <span class="row">
+              <button class="btn ghost small" type="button" data-action="emp-photo-pick" data-id="${e.id}">${photoOf(d, e.id) ? "تغییر عکس" : "افزودن عکس"}</button>
+              ${photoOf(d, e.id) ? `<button class="btn ghost small danger" type="button" data-action="emp-photo-remove" data-id="${e.id}" data-name="${esc(e.name)}">حذف عکس</button>` : ""}
               <button class="btn ghost small" type="button" data-action="emp-quota-edit" data-id="${e.id}">سهمیه: ${J.toFa(e.quota_days)} روز</button>
               <button class="btn ghost small" type="button" data-action="emp-pin-edit" data-id="${e.id}">تغییر رمز</button>
               <button class="btn ghost small danger" type="button" data-action="emp-delete" data-id="${e.id}" data-name="${esc(e.name)}">حذف</button>
             </span>
           </div>
+          <input type="file" accept="image/png,image/jpeg,image/webp" class="photo-input" data-photo-id="${e.id}" hidden>
           <div class="muted small">سال ${J.toFa(e.year)}: ${J.toFa(e.used)} روز مصرف‌شده · ${J.toFa(e.remaining)} روز باقی‌مانده</div>
           ${state.quotaEditId === e.id
             ? `<div class="decline-box">
@@ -584,7 +613,7 @@
           ${d.role === "admin"
             ? `<a class="btn ghost small" href="/api/export.csv">خروجی اکسل (همه)</a>`
             : `<button class="btn ghost small" type="button" data-action="pin-self-open">تغییر رمز</button>`}
-          <span class="chip">${d.role === "admin" ? "مدیر" : esc(d.name)}</span>
+          <span class="chip user-chip">${d.role === "admin" ? "مدیر" : `${avatar(d, d.employee_id, d.name, "sm")}<span>${esc(d.name)}</span>`}</span>
           <button class="btn ghost small" type="button" data-action="logout">خروج</button>
         </div>
       </header>
@@ -816,6 +845,19 @@
       else { flash("error", errText(res)); render(); }
       return;
     }
+    if (action === "emp-photo-pick") {
+      const inp = app.querySelector(`input.photo-input[data-photo-id="${btn.dataset.id}"]`);
+      if (inp) inp.click();
+      return;
+    }
+    if (action === "emp-photo-remove") {
+      const name = btn.dataset.name;
+      if (!confirm(`عکس «${name}» حذف شود؟`)) return;
+      const res = await api("POST", `/api/employees/${btn.dataset.id}/photo`, { photo: "" });
+      if (res.ok) { state.data = res.data; flash("ok", `عکس «${name}» حذف شد.`); render(); }
+      else { flash("error", errText(res)); render(); }
+      return;
+    }
     if (action === "emp-add-show") { state.addEmpOpen = true; state.addEmpError = ""; render(); return; }
     if (action === "emp-add-cancel") { state.addEmpOpen = false; state.addEmpError = ""; render(); return; }
     if (action === "emp-pin-edit") {
@@ -910,8 +952,46 @@
     const t = e.target;
     if (t.id === "note-input") state.note = t.value;
   });
-  app.addEventListener("change", (e) => {
+  function resizePhoto(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//.test(file.type)) { reject(new Error("فقط فایل عکس مجاز است.")); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const size = 192;
+        const c = document.createElement("canvas");
+        c.width = size; c.height = size;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, size, size);
+        const s = Math.min(img.naturalWidth, img.naturalHeight);
+        ctx.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+        resolve(c.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("عکس خوانده نشد.")); };
+      img.src = url;
+    });
+  }
+
+  app.addEventListener("change", async (e) => {
     const t = e.target;
+    if (t.classList && t.classList.contains("photo-input")) {
+      const id = t.dataset.photoId;
+      const file = t.files && t.files[0];
+      t.value = "";
+      if (!file) return;
+      try {
+        const photo = await resizePhoto(file);
+        const res = await api("POST", `/api/employees/${id}/photo`, { photo });
+        if (res.ok) { state.data = res.data; flash("ok", "عکس ذخیره شد."); }
+        else flash("error", errText(res));
+      } catch (err) {
+        flash("error", (err && err.message) || "عکس ذخیره نشد.");
+      }
+      render();
+      return;
+    }
     if (t.tagName === "SELECT" && t.name === "name") state.loginName = t.value;
     if (t.dataset && t.dataset.report) {
       state.report[t.dataset.report] = t.value;
