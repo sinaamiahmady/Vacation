@@ -117,6 +117,14 @@
     }
     return a > b ? 0 : dayCount(d, a, b);
   }
+  /* Day of request r that fall inside Jalali year jy. */
+  function daysInYear(d, r, jy) {
+    const ys = J.toISO(jy, 1, 1);
+    const ye = J.toISO(jy, 12, J.monthLength(jy, 12));
+    const a = r.start > ys ? r.start : ys;
+    const b = r.end < ye ? r.end : ye;
+    return a > b ? 0 : dayCount(d, a, b);
+  }
   function photoOf(d, id) {
     return (d && d.photos && d.photos[id]) || "";
   }
@@ -428,6 +436,96 @@
     return html;
   }
 
+  /* ---------- employee report ---------- */
+
+  function employeeReportYears(d) {
+    const set = new Set([J.today().jy]);
+    for (const r of d.mine) {
+      const y1 = J.fromISO(r.start).jy;
+      const y2 = J.fromISO(r.end).jy;
+      for (let y = y1; y <= y2; y++) set.add(y);
+    }
+    return [...set].sort((a, b) => b - a);
+  }
+
+  function renderEmployeeReport(d) {
+    const years = employeeReportYears(d);
+    const fYear = String(state.report.year || "");
+    const total = d.quota.total;
+
+    const summary = years.map((jy) => {
+      const ys = J.toISO(jy, 1, 1);
+      const ye = J.toISO(jy, 12, J.monthLength(jy, 12));
+      const list = d.mine.filter((r) => r.start <= ye && r.end >= ys);
+      let acc = 0, pend = 0, other = 0;
+      for (const r of list) {
+        const n = daysInYear(d, r, jy);
+        if (r.status === "accepted") acc += n;
+        else if (r.status === "pending") pend += n;
+        else other += n;
+      }
+      const used = acc + pend;
+      return { jy, count: list.length, acc, pend, other, used, remaining: Math.max(0, total - used) };
+    });
+
+    const yearOpts = [`<option value="">همه سال‌ها</option>`]
+      .concat(years.map((y) => `<option value="${y}" ${String(y) === fYear ? "selected" : ""}>${J.toFa(y)}</option>`))
+      .join("");
+
+    let detail = d.mine.slice();
+    if (fYear) {
+      const jy = Number(fYear);
+      const ys = J.toISO(jy, 1, 1);
+      const ye = J.toISO(jy, 12, J.monthLength(jy, 12));
+      detail = detail.filter((r) => r.start <= ye && r.end >= ys);
+    }
+    detail.sort((a, b) => (a.start < b.start ? 1 : a.start > b.start ? -1 : b.id - a.id));
+
+    let html = `<section class="card">
+      <h2>گزارش مرخصی من <span class="count">${J.toFa(d.mine.length)} درخواست</span></h2>
+      <div class="report-filters">
+        <label class="field">سال<select data-report="year">${yearOpts}</select></label>
+      </div>
+      <h3 class="report-sub">خلاصه</h3>
+      <div class="report-scroll"><table class="report-table">
+        <thead><tr><th>سال</th><th>سهمیه</th><th>مصرف‌شده</th><th>باقی‌مانده</th><th>تأییدشده</th><th>در انتظار</th><th>رد/لغو</th><th>تعداد درخواست</th></tr></thead><tbody>`;
+    for (const s of summary) {
+      html += `<tr>
+        <td>${J.toFa(s.jy)}</td>
+        <td>${J.toFa(total)} روز</td>
+        <td>${J.toFa(s.used)} روز</td>
+        <td><b>${J.toFa(s.remaining)} روز</b></td>
+        <td>${J.toFa(s.acc)} روز</td>
+        <td>${J.toFa(s.pend)} روز</td>
+        <td>${J.toFa(s.other)} روز</td>
+        <td>${J.toFa(s.count)}</td>
+      </tr>`;
+    }
+    html += `</tbody></table></div>
+      <div class="muted small">مصرف‌شده یعنی مرخصی‌های تأییدشده و در انتظار. تعطیل‌ها شمرده نمی‌شوند.</div>
+      <h3 class="report-sub">جزئیات درخواست‌ها</h3>`;
+    if (!detail.length) {
+      html += `<p class="muted">درخواستی در این سال وجود ندارد.</p>`;
+    } else {
+      html += `<div class="report-scroll"><table class="report-table">
+        <thead><tr><th>از</th><th>تا</th><th>روز</th><th>وضعیت</th><th>توضیح</th></tr></thead><tbody>`;
+      for (const r of detail) {
+        const note = [r.note, r.reason ? `${r.status === "declined" ? "دلیل" : r.status === "canceled" ? "توضیح" : ""}: ${r.reason}` : ""].filter(Boolean).join(" | ");
+        const days = fYear ? daysInYear(d, r, Number(fYear)) : dayCount(d, r.start, r.end);
+        html += `<tr>
+          <td>${longDate(r.start)}</td>
+          <td>${longDate(r.end)}</td>
+          <td>${J.toFa(days)}</td>
+          <td>${badge(r.status)}</td>
+          <td class="rnote">${esc(note)}</td>
+        </tr>`;
+      }
+      html += `</tbody></table></div>`;
+    }
+    html += `</section>`;
+    return html;
+  }
+
   /* ---------- admin view ---------- */
 
   function renderAdminSide(d) {
@@ -629,6 +727,8 @@
       </main>`;
     if (d.role === "admin") {
       app.innerHTML += `<div class="report-wrap">${renderReport(d)}</div>`;
+    } else {
+      app.innerHTML += `<div class="report-wrap">${renderEmployeeReport(d)}</div>`;
     }
   }
 

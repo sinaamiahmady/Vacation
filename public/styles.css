@@ -177,6 +177,7 @@ details.card[open] summary::before { content: "▾"; }
 .report-table td { white-space: nowrap; }
 .report-table td.rnote { white-space: normal; min-width: 160px; }
 .report-table tr:last-child td { border-bottom: 0; }
+.report-sub { font-size: .95rem; margin: 16px 0 8px; color: #334155; }
 
 /* login */
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
