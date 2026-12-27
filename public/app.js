@@ -729,9 +729,18 @@
       return;
     }
     const d = state.data;
+    const t = J.today();
+    const todayLabel = `${J.toFa(t.jd)} ${J.MONTHS[t.jm - 1]} ${J.toFa(t.jy)}`;
+    const centerChip = d.role === "admin"
+      ? `<span class="top-pill soft">${J.toFa((d.pending || []).length)} درخواست در انتظار</span>`
+      : `<span class="top-pill soft">${J.toFa(d.quota.remaining)} روز باقی‌مانده</span>`;
     app.innerHTML = `
       <header class="topbar">
         <div class="brand"><span class="logo">🌴</span><div>مرخصی کارمندان<small>برنامه‌ریزی ساده برای روزهای خوب</small></div></div>
+        <div class="top-center">
+          <span class="top-pill">☀️ امروز ${todayLabel}</span>
+          ${centerChip}
+        </div>
         <div class="user">
           ${d.role === "admin"
             ? `<a class="btn ghost small" href="/api/export.csv">خروجی اکسل (همه)</a>`

@@ -54,6 +54,9 @@ b { font-weight: 700; }
 .brand small { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; margin-top: 2px; }
 .user { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip { background: linear-gradient(180deg, #f0fffe, #e8fbfa); color: var(--primary-dark); padding: 4px 12px; border-radius: 999px; font-weight: 800; font-size: .85rem; border: 1px solid #cceeed; }
+.top-center { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; flex-wrap: wrap; }
+.top-pill { background: #fffaf0; color: #8a5a00; border: 1px solid #fde7b2; padding: 6px 12px; border-radius: 999px; font-size: .8rem; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 8px rgba(245, 158, 11, .08); }
+.top-pill.soft { background: #f3fffe; color: #0f7f7d; border-color: #cfeeed; box-shadow: none; }
 .layout {
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr);
   gap: 20px; padding: 24px 24px 40px; max-width: 1280px; margin: 0 auto; align-items: start;
@@ -245,5 +248,6 @@ details.card[open] summary::before { content: "▾"; }
   .layout { grid-template-columns: 1fr; padding: 14px; }
   .report-wrap { padding: 0 14px 30px; }
   .cal-card { position: static; }
-  .topbar { padding: 10px 14px; }
+  .topbar { padding: 10px 14px; flex-wrap: wrap; }
+  .top-center { order: 3; width: 100%; justify-content: flex-start; }
 }
