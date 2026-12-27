@@ -95,10 +95,10 @@
   }
   function todayISO() { const t = J.today(); return J.toISO(t.jy, t.jm, t.jd); }
   function seasonMeta(jm) {
-    if (jm <= 3) return { key: "spring", icon: ["🌸","🌼","🌿"][jm-1], label: "بهار" };
-    if (jm <= 6) return { key: "summer", icon: ["☀️","🏖️","🌾"][jm-4], label: "تابستان" };
-    if (jm <= 9) return { key: "autumn", icon: ["🍂","🍁","🌧️"][jm-7], label: "پاییز" };
-    return { key: "winter", icon: ["❄️","⛄","🌱"][jm-10], label: "زمستان" };
+    if (jm <= 3) return { key: "spring", icon: ["🌸","🌼","🌿"][jm-1], side: ["🌱","🌷","🌸"][jm-1], label: "بهار" };
+    if (jm <= 6) return { key: "summer", icon: ["☀️","🏖️","🌾"][jm-4], side: ["🌴","🍉","🌻"][jm-4], label: "تابستان" };
+    if (jm <= 9) return { key: "autumn", icon: ["🍂","🍁","🌧️"][jm-7], side: ["🍃","🎈","☔"][jm-7], label: "پاییز" };
+    return { key: "winter", icon: ["❄️","⛄","🌱"][jm-10], side: ["☕","🧣","🌤️"][jm-10], label: "زمستان" };
   }
   function overlapsAccepted(d, start, end) {
     return d.accepted.some((r) => r.start <= end && r.end >= start);
@@ -259,7 +259,7 @@
     const monthSeason = seasonMeta(jm);
     let html = `<div class="cal-head">
       <button class="icon-btn" type="button" data-action="nav" data-nav="prev" aria-label="ماه قبل" title="ماه قبل">→</button>
-      <div class="cal-title"><span class="cal-season-icon" aria-hidden="true">${monthSeason.icon}</span><span>${J.MONTHS[jm - 1]} ${J.toFa(jy)}</span><span class="cal-season-icon palm" aria-hidden="true">🌴</span></div>
+      <div class="cal-title"><span class="cal-season-icon" aria-hidden="true">${monthSeason.icon}</span><span>${J.MONTHS[jm - 1]} ${J.toFa(jy)}</span><span class="cal-season-icon palm" aria-hidden="true">${monthSeason.side}</span></div>
       <button class="icon-btn" type="button" data-action="nav" data-nav="next" aria-label="ماه بعد" title="ماه بعد">←</button>
       <button class="btn ghost small" type="button" data-action="nav" data-nav="today">امروز</button>
     </div>
@@ -941,10 +941,17 @@
     }
     if (action === "clear-emp") { state.empSel = null; render(); return; }
     if (action === "toggle-holiday") {
-      const res = await api("POST", "/api/holidays/toggle", { day: btn.dataset.day });
+      const iso = btn.dataset.day;
+      const before = holidayOf(state.data, iso);
+      const willHoliday = !before.holiday;
+      const msg = willHoliday
+        ? `${longDate(iso)} تعطیل شود؟`
+        : `${longDate(iso)} به روز کاری تغییر کند؟`;
+      if (!confirm(msg)) return;
+      const res = await api("POST", "/api/holidays/toggle", { day: iso });
       if (res.ok) {
         state.data = res.data;
-        flash("ok", holidayOf(res.data, btn.dataset.day).holiday ? "این روز تعطیل شد." : "این روز کاری شد.");
+        flash("ok", holidayOf(res.data, iso).holiday ? "این روز تعطیل شد." : "این روز کاری شد.");
       } else flash("error", errText(res));
       render();
       return;
