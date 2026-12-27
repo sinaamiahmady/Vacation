@@ -23,6 +23,7 @@
     addEmpOpen: false,
     addEmpError: "",
     report: { year: "", employee_id: "", status: "" },
+    adminYear: "",
     empSel: null, // { id, name } — employee whose vacations are marked blue in the calendar
   };
 
@@ -378,7 +379,9 @@
           <span class="badge ${q.remaining === 0 ? "red" : "green"}">باقی‌مانده: ${J.toFa(q.remaining)} روز</span>
         </div>
         <div class="quota-meter" aria-hidden="true"><div class="quota-meter-fill ${q.remaining <= 3 ? "low" : ""}" style="width:${pct}%"></div></div>
-        <div class="quota-note">${mood} <span class="muted">(سهمیه: ${J.toFa(q.total)} روز · مصرف‌شده: ${J.toFa(q.used)} روز${q.accepted_days ? ` · تأییدشده در سیستم: ${J.toFa(q.accepted_days)} روز` : ""})</span></div>
+        <div class="quota-note">${mood}</div>
+        <div class="muted small">سهمیه: ${J.toFa(q.total)} روز · مصرف‌شده دستی: ${J.toFa(q.used_base || 0)} روز · تأییدشده در سیستم: ${J.toFa(q.accepted_days || 0)} روز</div>
+        ${q.pending_days ? `<div class="muted small">در انتظار بررسی (رزرو موقت): ${J.toFa(q.pending_days)} روز</div>` : ""}
       </div>
       <div class="range-box">${selectionInfo(d)}</div>
       ${state.sel.start && overlapsAccepted(d, state.sel.start, state.sel.end || state.sel.start)
@@ -526,7 +529,7 @@
         <div class="quota-line"><b>سال ${J.toFa(q.year)}</b><span class="badge ${q.remaining === 0 ? "red" : "green"}">باقی‌مانده: ${J.toFa(q.remaining)} روز</span></div>
         <div class="muted small">سهمیه سالانه: ${J.toFa(q.total)} روز · مصرف‌شده دستی: ${J.toFa(q.used_base || 0)} روز · تأییدشده در سیستم: ${J.toFa(q.accepted_days || 0)} روز · باقی‌مانده: ${J.toFa(q.remaining)} روز</div>
       </div>
-      <div class="muted small" style="margin-bottom:10px">باقی‌مانده = سهمیه سال − (مصرف‌شده دستی + مرخصی‌های تأییدشده در سیستم).</div>
+      <div class="muted small" style="margin-bottom:10px">باقی‌مانده = سهمیه سال − (مصرف‌شده دستی + مرخصی‌های تأییدشده در سیستم). درخواست‌های در انتظار برای جلوگیری از رزرو بیش‌ازحد هم بررسی می‌شوند.</div>
       <h3 class="report-sub">درخواست‌های ثبت‌شده در سیستم</h3>
       <div class="report-scroll"><table class="report-table">
         <thead><tr><th>سال</th><th>تأییدشده</th><th>در انتظار</th><th>رد/لغو</th><th>تعداد درخواست</th></tr></thead><tbody>`;
@@ -639,7 +642,16 @@
       html += `</ul></details>`;
     }
 
-    html += `<section class="card"><h2>کارمندان <span class="count">${J.toFa(d.employees.length)}</span></h2>`;
+    const adminYear = String(d.year || J.today().jy);
+    const qy = d.quotaYear || { year: adminYear, default_quota: 26, labor_day_working: false };
+    html += `<section class="card"><h2>کارمندان <span class="count">${J.toFa(d.employees.length)}</span></h2>
+      <div class="quota-year-box">
+        <label class="field" style="margin:0;min-width:160px">سال شمسی سهمیه
+          <input type="text" id="admin-year" inputmode="numeric" maxlength="4" value="${J.toFa(adminYear)}">
+        </label>
+        <button class="btn ghost small" type="button" data-action="quota-year-apply">نمایش سال</button>
+        <div class="muted small">پیش‌فرض سال ${J.toFa(adminYear)}: ${J.toFa(qy.default_quota)} روز ${qy.labor_day_working ? "(روز کارگر کاری است)" : "(روز کارگر تعطیل است)"}.</div>
+      </div>`;
     if (!d.employees.length) html += `<p class="muted">هنوز کارمندی اضافه نشده است.</p>`;
     else {
       html += `<ul class="list">`;
@@ -656,15 +668,16 @@
             </span>
           </div>
           <input type="file" accept="image/png,image/jpeg,image/webp" class="photo-input" data-photo-id="${e.id}" hidden>
-          <div class="muted small">سال ${J.toFa(e.year)}: سهمیه ${J.toFa(e.quota_days)} روز · مصرف‌شده دستی ${J.toFa(e.used_base)} روز · تأییدشده در سیستم ${J.toFa(e.accepted_days)} روز · باقی‌مانده ${J.toFa(e.remaining)} روز</div>
+          <div class="muted small">سال ${J.toFa(e.year)}: سهمیه ${J.toFa(e.quota_days)} روز · مصرف‌شده دستی ${J.toFa(e.used_base)} روز · تأییدشده سیستم ${J.toFa(e.accepted_days)} روز · در انتظار (رزرو موقت) ${J.toFa(e.pending_days || 0)} روز · باقی‌مانده ${J.toFa(e.remaining)} روز</div>
           ${state.quotaEditId === e.id
             ? `<div class="decline-box">
                  <label class="field" style="margin:0">سال شمسی<input type="text" id="new-year" inputmode="numeric" maxlength="4" placeholder="مثلاً ۱۴۰۵" value="${J.toFa(e.year)}"></label>
                  <label class="field" style="margin:0">سهمیه سالانه (روز)<input type="text" id="new-quota" inputmode="numeric" maxlength="3" placeholder="مثلاً ${e.default_quota}" value="${e.quota_days}"></label>
                  <label class="field" style="margin:0">روزهای مصرف‌شده دستی (خارج از سیستم)<input type="text" id="new-used" inputmode="numeric" maxlength="3" placeholder="مثلاً ۰" value="${e.used_base}"></label>
                  <div class="muted small">پیش‌فرض این سال: ${J.toFa(e.default_quota)} روز ${e.labor_day_working ? "(روز کارگر کاری است، یک روز اضافه شده)" : "(روز کارگر تعطیل است)"}.</div>
-                 <div class="muted small">باقی‌مانده = سهمیه − (مصرف‌شده دستی + مرخصی‌های تأییدشده در سیستم).</div>
+                 <div class="muted small">باقی‌مانده = سهمیه − (مصرف‌شده دستی + مرخصی‌های تأییدشده در سیستم). درخواست‌های در انتظار هم رزرو موقت می‌شوند.</div>
                  <div class="row">
+                   <button class="btn ghost small" type="button" data-action="emp-quota-default" data-default="${e.default_quota}">پیش‌فرض سال</button>
                    <button class="btn primary small" type="button" data-action="emp-quota-save" data-id="${e.id}">ذخیره</button>
                    <button class="btn ghost small" type="button" data-action="emp-quota-cancel">انصراف</button>
                  </div>
@@ -807,6 +820,7 @@
         return;
       }
       const data = await res.json();
+      if (data.role === "admin" && data.year) state.adminYear = String(data.year);
       const changed = JSON.stringify(data) !== JSON.stringify(state.data);
       state.data = data;
       if (changed || force) render();
@@ -830,6 +844,7 @@
     state.pinSelfOpen = false;
     state.addEmpOpen = false;
     state.report = { year: "", employee_id: "", status: "" };
+    state.adminYear = data.role === "admin" ? String(data.year || J.today().jy) : "";
     state.empSel = null;
     state.sel = { start: null, end: null };
     state.note = "";
@@ -1004,6 +1019,21 @@
       return;
     }
     if (action === "emp-quota-cancel") { state.quotaEditId = null; render(); return; }
+    if (action === "emp-quota-default") {
+      const input = document.getElementById("new-quota");
+      if (input) input.value = J.toFa(String(btn.dataset.default || "26"));
+      return;
+    }
+    if (action === "quota-year-apply") {
+      const input = document.getElementById("admin-year");
+      const year = J.normalizeDigits(input ? input.value.trim() : "");
+      if (!/^\d{4}$/.test(year)) { flash("error", "سال شمسی باید ۴ رقم باشد."); render(); return; }
+      const res = await api("POST", "/api/admin-year", { year });
+      if (res.ok) { state.data = res.data; state.adminYear = String(res.data.year || year); flash("ok", `سهمیه‌ها برای سال ${J.toFa(state.adminYear)} نمایش داده شد.`); }
+      else { flash("error", errText(res)); }
+      render();
+      return;
+    }
     if (action === "emp-quota-save") {
       const yearInput = document.getElementById("new-year");
       const input = document.getElementById("new-quota");
@@ -1015,7 +1045,7 @@
       if (!/^\d{1,3}$/.test(quota) || Number(quota) > 366) { flash("error", "سهمیه باید عددی بین ۰ تا ۳۶۶ روز باشد."); render(); return; }
       if (!/^\d{1,3}$/.test(used_base) || Number(used_base) > 366) { flash("error", "روزهای مصرف‌شده باید عددی بین ۰ تا ۳۶۶ باشد."); render(); return; }
       const res = await api("POST", `/api/employees/${btn.dataset.id}/quota`, { year, quota, used_base });
-      if (res.ok) { state.data = res.data; state.quotaEditId = null; flash("ok", "سهمیه و مصرف‌شده سال ذخیره شد."); render(); }
+      if (res.ok) { state.data = res.data; state.adminYear = String(res.data.year || year); state.quotaEditId = null; flash("ok", "سهمیه و مصرف‌شده سال ذخیره شد."); render(); }
       else { flash("error", errText(res)); render(); }
       return;
     }

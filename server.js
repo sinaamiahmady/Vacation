@@ -60,6 +60,12 @@ db.exec(`
   );
 `);
 
+/* Migration for sessions created before admin quota year selector existed. */
+const sessionColumns = db.query("PRAGMA table_info(sessions)").all().map((c) => c.name);
+if (!sessionColumns.includes("quota_year")) {
+  db.exec("ALTER TABLE sessions ADD COLUMN quota_year INTEGER");
+}
+
 /* Official Iranian public holidays for 1405 and 1406 (besides Thursdays and Fridays).
    Source: official calendar of the Institute of Geophysics, University of Tehran.
    Lunar holidays may move by one day if the moon is sighted differently. */
@@ -300,10 +306,19 @@ function jalaliDateTime(ts) {
 }
 
 /* State per role. Everyone sees accepted requests. */
-function buildState(s) {
+function parseYear(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const y = Number(normalizeDigits(String(raw).trim()));
+  if (!Number.isInteger(y) || y < 1300 || y > 1500) return null;
+  return y;
+}
+
+function buildState(s, requestedYear) {
   const overrides = loadHolidayOverrides();
   const holidays = { official: OFFICIAL_HOLIDAYS, overrides: Object.fromEntries(overrides) };
+  const jyNow = J.today().jy;
   if (s.role === "admin") {
+    const selectedYear = requestedYear == null ? (s.quota_year || jyNow) : requestedYear;
     const rows = db
       .query(`SELECT ${REQUEST_COLS} FROM requests r JOIN employees e ON e.id = r.employee_id ORDER BY r.id`)
       .all();
@@ -323,18 +338,22 @@ function buildState(s) {
       }
     }
     accepted.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.id - b.id));
-    const jyNow = J.today().jy;
     const photos = {};
     const employees = db
       .query("SELECT id, name, photo, created_at FROM employees")
       .all()
       .map(({ photo, ...e }) => {
         if (photo) photos[e.id] = photo;
-        const q = quotaInfo(e.id, jyNow, overrides);
+        const q = quotaInfo(e.id, selectedYear, overrides);
         return { ...e, ...q };
       })
       .sort((a, b) => a.name.localeCompare(b.name, "fa"));
-    return { role: "admin", name: s.name, year: jyNow, pending, accepted, declined, canceled, employees, photos, holidays };
+    const quotaYear = {
+      year: selectedYear,
+      default_quota: defaultQuotaForYear(selectedYear, overrides),
+      labor_day_working: isLaborDayWorking(selectedYear, overrides),
+    };
+    return { role: "admin", name: s.name, year: selectedYear, quotaYear, pending, accepted, declined, canceled, employees, photos, holidays };
   }
   const accepted = db
     .query(
@@ -349,7 +368,6 @@ function buildState(s) {
        FROM requests WHERE employee_id = ? ORDER BY id DESC`
     )
     .all(s.employee_id);
-  const jyNow = J.today().jy;
   const quota = quotaInfo(s.employee_id, jyNow, overrides);
   const photos = {};
   for (const row of db.query("SELECT id, photo FROM employees WHERE photo <> ''").all()) photos[row.id] = row.photo;
@@ -420,7 +438,22 @@ async function handleApi(req, url) {
   /* ----- auth required ----- */
   if (!s) return fail(401, "ابتدا وارد شوید.");
 
-  if (p === "/api/state" && method === "GET") return json(buildState(s));
+  if (p === "/api/state" && method === "GET") {
+    let y = null;
+    if (s.role === "admin" && url.searchParams.get("year")) {
+      y = parseYear(url.searchParams.get("year"), J.today().jy);
+      if (y === null) return fail(400, "سال نامعتبر است.");
+    }
+    return json(buildState(s, y));
+  }
+
+  if (p === "/api/admin-year" && method === "POST") {
+    if (s.role !== "admin") return fail(403, "دسترسی ندارید.");
+    const y = parseYear(body.year, null);
+    if (y === null) return fail(400, "سال نامعتبر است.");
+    db.query("UPDATE sessions SET quota_year = ? WHERE token = ?").run(y, s.token);
+    return json(buildState(s, y));
+  }
 
   /* employee: submit a new request */
   if (p === "/api/requests" && method === "POST") {
@@ -659,8 +692,8 @@ async function handleApi(req, url) {
     const id = Number(quotaM[1]);
     const emp = db.query("SELECT id FROM employees WHERE id = ?").get(id);
     if (!emp) return fail(404, "کارمند پیدا نشد.");
-    const jy = Number(normalizeDigits(String(body.year ?? J.today().jy).trim()));
-    if (!Number.isInteger(jy) || jy < 1300 || jy > 1500) return fail(400, "سال نامعتبر است.");
+    const jy = parseYear(body.year, J.today().jy);
+    if (jy === null) return fail(400, "سال نامعتبر است.");
     const qRaw = normalizeDigits(String(body.quota ?? "").trim());
     const uRaw = normalizeDigits(String(body.used_base ?? body.used ?? "").trim());
     if (!/^\d{1,3}$/.test(qRaw) || Number(qRaw) > 366) return fail(400, "سهمیه باید عددی بین ۰ تا ۳۶۶ روز باشد.");
@@ -669,7 +702,8 @@ async function handleApi(req, url) {
       "INSERT INTO employee_quotas (employee_id, year, quota_days, used_base_days) VALUES (?, ?, ?, ?) " +
         "ON CONFLICT(employee_id, year) DO UPDATE SET quota_days = excluded.quota_days, used_base_days = excluded.used_base_days"
     ).run(id, jy, Number(qRaw), Number(uRaw));
-    return json(buildState(s));
+    db.query("UPDATE sessions SET quota_year = ? WHERE token = ?").run(jy, s.token);
+    return json(buildState(s, jy));
   }
 
   /* admin: set or remove an employee photo (small data URL, e.g. image/jpeg) */

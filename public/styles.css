@@ -103,6 +103,9 @@ a.btn { text-decoration: none; }
 .quota-meter-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #34d399, #14b8b5, #38bdf8); transition: width .4s ease; min-width: 0; }
 .quota-meter-fill.low { background: linear-gradient(90deg, #fb7185, #f59e0b); }
 .quota-note { margin-top: 8px; font-size: .82rem; color: #4f6f82; font-weight: 600; }
+.quota-year-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fffaf0; border: 1px solid #fde7b2; border-radius: 12px; padding: 8px 10px; margin: 0 0 12px; }
+.quota-year-box .field { flex: 0 0 auto; }
+.quota-year-box .muted { flex: 1 1 200px; }
 .icon-btn {
   width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line);
   background: #fff; cursor: pointer; font-size: 1.1rem; display: inline-flex; align-items: center; justify-content: center;
