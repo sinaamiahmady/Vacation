@@ -94,6 +94,12 @@
     return `<span class="badge ${c}">${t}</span>`;
   }
   function todayISO() { const t = J.today(); return J.toISO(t.jy, t.jm, t.jd); }
+  function seasonMeta(jm) {
+    if (jm <= 3) return { key: "spring", icon: ["🌸","🌼","🌿"][jm-1], label: "بهار" };
+    if (jm <= 6) return { key: "summer", icon: ["☀️","🏖️","🌾"][jm-4], label: "تابستان" };
+    if (jm <= 9) return { key: "autumn", icon: ["🍂","🍁","🌧️"][jm-7], label: "پاییز" };
+    return { key: "winter", icon: ["❄️","⛄","🌱"][jm-10], label: "زمستان" };
+  }
   function overlapsAccepted(d, start, end) {
     return d.accepted.some((r) => r.start <= end && r.end >= start);
   }
@@ -250,9 +256,10 @@
     const selStart = state.sel.start;
     const selEnd = state.sel.end || state.sel.start;
 
+    const monthSeason = seasonMeta(jm);
     let html = `<div class="cal-head">
       <button class="icon-btn" type="button" data-action="nav" data-nav="prev" aria-label="ماه قبل" title="ماه قبل">→</button>
-      <div class="cal-title">${J.MONTHS[jm - 1]} ${J.toFa(jy)}</div>
+      <div class="cal-title"><span class="cal-season-icon" aria-hidden="true">${monthSeason.icon}</span><span>${J.MONTHS[jm - 1]} ${J.toFa(jy)}</span><span class="cal-season-icon palm" aria-hidden="true">🌴</span></div>
       <button class="icon-btn" type="button" data-action="nav" data-nav="next" aria-label="ماه بعد" title="ماه بعد">←</button>
       <button class="btn ghost small" type="button" data-action="nav" data-nav="today">امروز</button>
     </div>
@@ -324,6 +331,11 @@
   }
 
   function pickDay(iso) {
+    const d = state.data;
+    if (!d) return;
+    // holidays/past days are not selectable by employees
+    if (iso < todayISO()) return;
+    if (holidayOf(d, iso).holiday) { flash("error", "این روز تعطیل است و قابل انتخاب نیست."); render(); return; }
     const { start, end } = state.sel;
     if (!start || end !== null) {
       state.sel = { start: iso, end: null };
@@ -738,15 +750,16 @@
     }
     const d = state.data;
     const t = J.today();
+    const season = seasonMeta(t.jm);
     const todayLabel = `${J.toFa(t.jd)} ${J.MONTHS[t.jm - 1]} ${J.toFa(t.jy)}`;
     const centerChip = d.role === "admin"
       ? `<span class="top-pill soft">${J.toFa((d.pending || []).length)} درخواست در انتظار</span>`
       : `<span class="top-pill soft">${J.toFa(d.quota.remaining)} روز باقی‌مانده</span>`;
     app.innerHTML = `
-      <header class="topbar">
-        <div class="brand"><span class="logo">🌴</span><div>مرخصی کارمندان<small>برنامه‌ریزی ساده برای روزهای خوب</small></div></div>
+      <header class="topbar season-${season.key}">
+        <div class="brand"><span class="logo" aria-hidden="true">${season.icon}</span><div>مرخصی کارمندان<small>برنامه‌ریزی ساده برای روزهای خوب</small></div></div>
         <div class="top-center">
-          <span class="top-pill">☀️ امروز ${todayLabel}</span>
+          <span class="top-pill">${season.icon} امروز ${todayLabel}</span>
           ${centerChip}
         </div>
         <div class="user">

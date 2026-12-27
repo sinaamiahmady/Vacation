@@ -49,14 +49,23 @@ b { font-weight: 700; }
   border-bottom: 1px solid rgba(227, 237, 245, .9);
   box-shadow: 0 4px 20px rgba(22, 50, 74, .04);
 }
+.topbar.season-spring { background: linear-gradient(90deg, rgba(240,255,244,.92), rgba(255,251,235,.9), rgba(236,253,245,.92)); border-bottom-color: #cdebd4; }
+.topbar.season-summer { background: linear-gradient(90deg, rgba(255,251,235,.94), rgba(255,247,237,.92), rgba(236,254,255,.92)); border-bottom-color: #fde7b2; }
+.topbar.season-autumn { background: linear-gradient(90deg, rgba(255,247,237,.94), rgba(255,241,242,.9), rgba(254,249,195,.85)); border-bottom-color: #f5d0b5; }
+.topbar.season-winter { background: linear-gradient(90deg, rgba(239,246,255,.94), rgba(240,249,255,.92), rgba(236,254,255,.92)); border-bottom-color: #bfdbfe; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 1.15rem; letter-spacing: -.2px; }
-.brand .logo { font-size: 1.6rem; filter: drop-shadow(0 6px 10px rgba(245, 158, 11, .25)); display: inline-block; animation: bob 3.2s ease-in-out infinite; }
+.brand .logo { font-size: 1.6rem; filter: drop-shadow(0 6px 10px rgba(245, 158, 11, .25)); display: inline-block; animation: bob 3.2s ease-in-out infinite; min-width: 1.6rem; text-align: center; }
 .brand small { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; margin-top: 2px; }
 .user { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip { background: linear-gradient(180deg, #f0fffe, #e8fbfa); color: var(--primary-dark); padding: 4px 12px; border-radius: 999px; font-weight: 800; font-size: .85rem; border: 1px solid #cceeed; }
 .top-center { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; flex-wrap: wrap; }
 .top-pill { background: #fffaf0; color: #8a5a00; border: 1px solid #fde7b2; padding: 6px 12px; border-radius: 999px; font-size: .8rem; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 8px rgba(245, 158, 11, .08); }
 .top-pill.soft { background: #f3fffe; color: #0f7f7d; border-color: #cfeeed; box-shadow: none; }
+.topbar.season-spring .top-pill { background:#f0fdf4; color:#166534; border-color:#bbf7d0; }
+.topbar.season-summer .top-pill { background:#fffaf0; color:#9a6700; border-color:#fde7b2; }
+.topbar.season-autumn .top-pill { background:#fff7ed; color:#9a3412; border-color:#fed7aa; }
+.topbar.season-winter .top-pill { background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; }
+.topbar.season-spring .top-pill.soft,.topbar.season-summer .top-pill.soft,.topbar.season-autumn .top-pill.soft,.topbar.season-winter .top-pill.soft { background: rgba(255,255,255,.72); }
 .layout {
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr);
   gap: 20px; padding: 24px 24px 40px; max-width: 1280px; margin: 0 auto; align-items: start;
@@ -103,9 +112,8 @@ a.btn { text-decoration: none; }
 /* calendar */
 .cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; background: linear-gradient(135deg, #f0fffe, #fffaf0); border: 1px solid #dff3f1; border-radius: 16px; }
 .cal-title { flex: 1; text-align: center; font-weight: 900; font-size: 1.15rem; color: #1a5c6b; display: flex; align-items: center; justify-content: center; gap: 8px; }
-.cal-title::before, .cal-title::after { font-size: 1rem; opacity: .9; }
-.cal-title::before { content: "☀️"; animation: spin-sun 10s linear infinite; }
-.cal-title::after { content: "🌴"; }
+.cal-season-icon { font-size: 1rem; opacity: .95; }
+.cal-season-icon.palm { filter: drop-shadow(0 4px 8px rgba(34,197,94,.18)); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
 .cal-wd { text-align: center; font-size: .8rem; font-weight: 800; color: #7a8ea0; padding: 2px 0 6px; }
 .day {
@@ -119,6 +127,7 @@ button.day:hover:not(:disabled) { background: #eafaf9; border-color: #99e6e2; tr
 button.day:disabled { cursor: not-allowed; }
 .day.empty { background: transparent; }
 .day.holiday { color: #ef4444; background: #fff8f7; }
+.day.holiday:disabled { opacity: .7; cursor: not-allowed; }
 .holiday-hint { margin-top: 6px; }
 .day.past { opacity: .4; }
 .day.accepted { background: var(--green-bg); color: var(--green); font-weight: 800; }
