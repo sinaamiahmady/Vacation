@@ -711,6 +711,7 @@
       <div class="login-logo">🌴</div>
       <h1>مرخصی کارمندان</h1>
       <p class="muted">برنامه‌ریزی مرخصی، ساده و خوشایند ✨</p>
+      <div class="fun-strip"><span>☀️ روزهای آفتابی</span><span>🌊 کمی استراحت</span><span>🧳 سفر کوتاه</span></div>
       <div class="tabs">
         <button type="button" class="tab ${!isAdmin ? "active" : ""}" data-action="login-tab" data-tab="employee">کارمند</button>
         <button type="button" class="tab ${isAdmin ? "active" : ""}" data-action="login-tab" data-tab="admin">مدیر</button>
