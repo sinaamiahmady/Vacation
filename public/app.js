@@ -67,6 +67,26 @@
     return `${J.toFa(j.jy)}/${J.toFa(pad(j.jm))}/${J.toFa(pad(j.jd))} ${J.toFa(pad(d.getHours()))}:${J.toFa(pad(d.getMinutes()))}`;
   }
   function flash(type, text) { state.flash = { type, text: esc(text) }; }
+
+  function celebrate() {
+    const root = document.createElement("div");
+    root.className = "confetti";
+    const colors = ["#14b8b5", "#f59e0b", "#34d399", "#60a5fa", "#fb7185", "#fcd34d"];
+    for (let i = 0; i < 28; i++) {
+      const p = document.createElement("i");
+      const size = 6 + Math.random() * 8;
+      p.style.left = (20 + Math.random() * 60) + "%";
+      p.style.background = colors[i % colors.length];
+      p.style.width = size + "px";
+      p.style.height = (size * (0.6 + Math.random())) + "px";
+      p.style.animationDelay = (Math.random() * 0.2) + "s";
+      p.style.animationDuration = (0.9 + Math.random() * 0.7) + "s";
+      p.style.transform = `rotate(${Math.random() * 360}deg)`;
+      root.appendChild(p);
+    }
+    document.body.appendChild(root);
+    setTimeout(() => root.remove(), 1600);
+  }
   function errText(res) { return (res && res.data && res.data.error) || "خطای غیرمنتظره رخ داد."; }
   function badge(status) {
     const map = { pending: ["در انتظار", "amber"], accepted: ["تأیید شده", "green"], declined: ["رد شده", "red"], canceled: ["لغو شده", "gray"] };
@@ -321,6 +341,9 @@
   function renderEmployeeSide(d) {
     const canSubmit = !!state.sel.start && !state.busy;
     const q = d.quota;
+    const total = q.total || 1;
+    const pct = Math.max(0, Math.min(100, Math.round((q.remaining / total) * 100)));
+    const mood = q.remaining === 0 ? "سهمیه امسال تمام شده." : q.remaining <= 3 ? "کم مونده، هوشمندانه خرجش کن 😉" : "وقت یک استراحت خوبه 🌿";
     let html = "";
     if (state.pinSelfOpen) {
       html += `<section class="card">
@@ -337,12 +360,13 @@
       </section>`;
     }
     html += `<section class="card">
-      <h2>درخواست مرخصی جدید</h2>
+      <h2>✨ درخواست مرخصی جدید</h2>
       <div class="quota-box">
         <div class="quota-line"><b>سهمیه مرخصی سال ${J.toFa(q.year)}</b>
           <span class="badge ${q.remaining === 0 ? "red" : "green"}">باقی‌مانده: ${J.toFa(q.remaining)} روز</span>
         </div>
-        <div class="muted small">سهمیه: ${J.toFa(q.total)} روز · مصرف‌شده (تأییدشده و در انتظار): ${J.toFa(q.used)} روز</div>
+        <div class="quota-meter" aria-hidden="true"><div class="quota-meter-fill ${q.remaining <= 3 ? "low" : ""}" style="width:${pct}%"></div></div>
+        <div class="quota-note">${mood} <span class="muted">(${J.toFa(q.used)} روز استفاده شده از ${J.toFa(q.total)} روز)</span></div>
       </div>
       <div class="range-box">${selectionInfo(d)}</div>
       ${state.sel.start && overlapsAccepted(d, state.sel.start, state.sel.end || state.sel.start)
@@ -356,7 +380,7 @@
 
     html += `<section class="card"><h2>درخواست‌های من</h2>`;
     if (!d.mine.length) {
-      html += `<p class="muted">هنوز درخواستی ثبت نکرده‌اید.</p>`;
+      html += `<div class="empty-state"><div class="empty-icon">🗓️</div><div>هنوز درخواستی ثبت نکرده‌اید.</div><div class="muted small">یک روز از تقویم انتخاب کن و اولین مرخصیت رو بساز.</div></div>`;
     } else {
       html += `<ul class="list">`;
       for (const r of d.mine) {
@@ -375,7 +399,7 @@
 
     html += `<section class="card"><h2>مرخصی‌های تأییدشده</h2>`;
     if (!d.accepted.length) {
-      html += `<p class="muted">هنوز مرخصی تأییدشده‌ای وجود ندارد.</p>`;
+      html += `<div class="empty-state"><div class="empty-icon">🏖️</div><div>هنوز مرخصی تأییدشده‌ای وجود ندارد.</div></div>`;
     } else {
       html += `<ul class="list">`;
       for (const r of d.accepted) {
@@ -531,7 +555,7 @@
   function renderAdminSide(d) {
     let html = `<section class="card"><h2>درخواست‌های در انتظار <span class="count">${J.toFa(d.pending.length)}</span></h2>`;
     if (!d.pending.length) {
-      html += `<p class="muted">درخواست جدیدی در انتظار بررسی نیست.</p>`;
+      html += `<div class="empty-state compact"><div class="empty-icon">✅</div><div>همه چیز رسیدگی شده. درخواست جدیدی نیست.</div></div>`;
     } else {
       html += `<ul class="list">`;
       for (const r of d.pending) {
@@ -562,7 +586,7 @@
 
     html += `<section class="card"><h2>مرخصی‌های تأییدشده <span class="count">${J.toFa(d.accepted.length)}</span></h2>`;
     if (!d.accepted.length) {
-      html += `<p class="muted">هنوز مرخصی تأییدشده‌ای وجود ندارد.</p>`;
+      html += `<div class="empty-state compact"><div class="empty-icon">🌤️</div><div>هنوز مرخصی تأییدشده‌ای وجود ندارد.</div></div>`;
     } else {
       html += `<ul class="list">`;
       for (const r of d.accepted) {
@@ -686,7 +710,7 @@
     return `<div class="login-wrap"><div class="card login-card">
       <div class="login-logo">🌴</div>
       <h1>مرخصی کارمندان</h1>
-      <p class="muted">سامانه ثبت و تأیید درخواست مرخصی</p>
+      <p class="muted">برنامه‌ریزی مرخصی، ساده و خوشایند ✨</p>
       <div class="tabs">
         <button type="button" class="tab ${!isAdmin ? "active" : ""}" data-action="login-tab" data-tab="employee">کارمند</button>
         <button type="button" class="tab ${isAdmin ? "active" : ""}" data-action="login-tab" data-tab="admin">مدیر</button>
@@ -706,7 +730,7 @@
     const d = state.data;
     app.innerHTML = `
       <header class="topbar">
-        <div class="brand"><span class="logo">🌴</span> مرخصی کارمندان</div>
+        <div class="brand"><span class="logo">🌴</span><div>مرخصی کارمندان<small>برنامه‌ریزی ساده برای روزهای خوب</small></div></div>
         <div class="user">
           ${d.role === "admin"
             ? `<a class="btn ghost small" href="/api/export.csv">خروجی اکسل (همه)</a>`
@@ -794,7 +818,10 @@
       state.note = "";
       flash("ok", overlap
         ? "درخواست شما ثبت شد و در انتظار بررسی مدیر است. ممکن است این مرخصی تأیید نشود."
-        : "درخواست شما ثبت شد و در انتظار بررسی مدیر است.");
+        : "درخواست شما ثبت شد و در انتظار بررسی مدیر است. 🌴");
+      render();
+      celebrate();
+      return;
     } else {
       flash("error", errText(res));
     }
@@ -806,7 +833,10 @@
     if (res.ok) {
       state.data = res.data;
       if (action === "accept") {
-        flash("ok", "درخواست تأیید شد و برای همه کارمندان نمایش داده می‌شود.");
+        flash("ok", "درخواست تأیید شد و برای همه کارمندان نمایش داده می‌شود. 🎉");
+        render();
+        celebrate();
+        return;
       } else if (action === "decline") {
         flash("ok", "درخواست رد شد.");
       } else {
