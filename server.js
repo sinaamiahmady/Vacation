@@ -6,6 +6,8 @@ import "./public/jalali.js";
 
 const J = globalThis.Jalali;
 const DEFAULT_QUOTA_DAYS = 26;
+const LABOR_DAY_MONTH = 2;
+const LABOR_DAY_DAY = 11;
 
 const PORT = Number(process.env.VACATION_PORT || 3000);
 const HOST = process.env.VACATION_HOST || "127.0.0.1";
@@ -48,6 +50,13 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS holiday_overrides (
     day TEXT PRIMARY KEY,
     is_holiday INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS employee_quotas (
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    quota_days INTEGER NOT NULL,
+    used_base_days INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (employee_id, year)
   );
 `);
 
@@ -117,8 +126,19 @@ const employeeColumns = db.query("PRAGMA table_info(employees)").all().map((c) =
 if (!employeeColumns.includes("quota_days")) {
   db.exec(`ALTER TABLE employees ADD COLUMN quota_days INTEGER NOT NULL DEFAULT ${DEFAULT_QUOTA_DAYS}`);
 }
+if (!employeeColumns.includes("used_days")) {
+  db.exec("ALTER TABLE employees ADD COLUMN used_days INTEGER NOT NULL DEFAULT 0");
+}
 if (!employeeColumns.includes("photo")) {
   db.exec("ALTER TABLE employees ADD COLUMN photo TEXT NOT NULL DEFAULT ''");
+}
+/* Migrate old per-employee quota fields into per-Jalali-year rows (current year). */
+const migratedQuota = db.query("SELECT COUNT(*) AS n FROM employee_quotas").get().n;
+if (migratedQuota === 0) {
+  const jyNow = J.today().jy;
+  const rows = db.query("SELECT id, quota_days, used_days FROM employees").all();
+  const ins = db.query("INSERT OR IGNORE INTO employee_quotas (employee_id, year, quota_days, used_base_days) VALUES (?, ?, ?, ?)");
+  for (const row of rows) ins.run(row.id, jyNow, Number(row.quota_days ?? DEFAULT_QUOTA_DAYS), Number(row.used_days ?? 0));
 }
 
 /* ---------- helpers ---------- */
@@ -219,25 +239,52 @@ function daysInJalaliYear(start, end, jy, overrides) {
   return countWorkdays(a, b, overrides);
 }
 
-/* Map: Jalali year -> days used by this employee's pending and accepted requests. */
-function usedDaysByYear(employeeId, overrides) {
+/* System-recorded working days for an employee inside Jalali year jy. */
+function requestDaysInYear(employeeId, jy, statuses, overrides) {
+  const marks = statuses.map(() => "?").join(",");
   const rows = db
-    .query(`SELECT start_date AS start, end_date AS "end" FROM requests WHERE employee_id = ? AND status IN ('pending', 'accepted')`)
-    .all(employeeId);
-  const map = new Map();
-  for (const r of rows) {
-    const y1 = jyOfISO(r.start);
-    const y2 = jyOfISO(r.end);
-    for (let y = y1; y <= y2; y++) {
-      map.set(y, (map.get(y) || 0) + daysInJalaliYear(r.start, r.end, y, overrides));
-    }
-  }
-  return map;
+    .query(`SELECT start_date AS start, end_date AS "end" FROM requests WHERE employee_id = ? AND status IN (${marks})`)
+    .all(employeeId, ...statuses);
+  let n = 0;
+  for (const r of rows) n += daysInJalaliYear(r.start, r.end, jy, overrides);
+  return n;
 }
 
-function quotaOf(employeeId) {
-  const row = db.query("SELECT quota_days FROM employees WHERE id = ?").get(employeeId);
-  return row ? row.quota_days : DEFAULT_QUOTA_DAYS;
+function isLaborDayWorking(jy, overrides) {
+  return !isHolidayDay(J.toISO(jy, LABOR_DAY_MONTH, LABOR_DAY_DAY), overrides);
+}
+
+function defaultQuotaForYear(jy, overrides) {
+  return DEFAULT_QUOTA_DAYS + (isLaborDayWorking(jy, overrides) ? 1 : 0);
+}
+
+function quotaRow(employeeId, jy, overrides) {
+  const row = db.query("SELECT quota_days, used_base_days FROM employee_quotas WHERE employee_id = ? AND year = ?").get(employeeId, jy);
+  if (row) return { quota_days: Number(row.quota_days), used_base_days: Number(row.used_base_days) };
+  return { quota_days: defaultQuotaForYear(jy, overrides), used_base_days: 0 };
+}
+
+function quotaInfo(employeeId, jy, overrides) {
+  const base = quotaRow(employeeId, jy, overrides);
+  const accepted = requestDaysInYear(employeeId, jy, ["accepted"], overrides);
+  const pending = requestDaysInYear(employeeId, jy, ["pending"], overrides);
+  const used = base.used_base_days + accepted; // approved system leaves subtract from remaining
+  const reserved = used + pending; // block overbooking by pending too
+  const total = base.quota_days;
+  return {
+    year: jy,
+    total,
+    quota_days: total,
+    used_base: base.used_base_days,
+    accepted_days: accepted,
+    pending_days: pending,
+    used,
+    reserved,
+    remaining: Math.max(0, total - used),
+    remaining_after_pending: Math.max(0, total - reserved),
+    default_quota: defaultQuotaForYear(jy, overrides),
+    labor_day_working: isLaborDayWorking(jy, overrides),
+  };
 }
 
 function jalaliDate(iso) {
@@ -279,15 +326,15 @@ function buildState(s) {
     const jyNow = J.today().jy;
     const photos = {};
     const employees = db
-      .query("SELECT id, name, quota_days, photo, created_at FROM employees")
+      .query("SELECT id, name, photo, created_at FROM employees")
       .all()
       .map(({ photo, ...e }) => {
         if (photo) photos[e.id] = photo;
-        const used = usedDaysByYear(e.id, overrides).get(jyNow) || 0;
-        return { ...e, year: jyNow, used, remaining: Math.max(0, e.quota_days - used) };
+        const q = quotaInfo(e.id, jyNow, overrides);
+        return { ...e, ...q };
       })
       .sort((a, b) => a.name.localeCompare(b.name, "fa"));
-    return { role: "admin", name: s.name, pending, accepted, declined, canceled, employees, photos, holidays };
+    return { role: "admin", name: s.name, year: jyNow, pending, accepted, declined, canceled, employees, photos, holidays };
   }
   const accepted = db
     .query(
@@ -303,9 +350,7 @@ function buildState(s) {
     )
     .all(s.employee_id);
   const jyNow = J.today().jy;
-  const total = quotaOf(s.employee_id);
-  const used = usedDaysByYear(s.employee_id, overrides).get(jyNow) || 0;
-  const quota = { year: jyNow, total, used, remaining: Math.max(0, total - used) };
+  const quota = quotaInfo(s.employee_id, jyNow, overrides);
   const photos = {};
   for (const row of db.query("SELECT id, photo FROM employees WHERE photo <> ''").all()) photos[row.id] = row.photo;
   return { role: "employee", name: s.name, employee_id: s.employee_id, accepted, mine, quota, photos, holidays };
@@ -400,20 +445,19 @@ async function handleApi(req, url) {
       )
       .get(end, start);
 
-    /* Quota: days in each Jalali year (pending + accepted + new request) must fit the employee's yearly quota. */
-    const quota = quotaOf(s.employee_id);
-    const used = usedDaysByYear(s.employee_id, overrides);
+    /* Quota: per Jalali year. Remaining = quota - (manual used_base + accepted system days).
+       New request is also checked against pending to avoid overbooking. */
     const y1 = jyOfISO(start);
     const y2 = jyOfISO(end);
     for (let y = y1; y <= y2; y++) {
-      const already = used.get(y) || 0;
+      const qi = quotaInfo(s.employee_id, y, overrides);
       const extra = daysInJalaliYear(start, end, y, overrides);
-      if (already + extra > quota) {
-        const left = Math.max(0, quota - already);
+      if (qi.reserved + extra > qi.total) {
+        const left = Math.max(0, qi.total - qi.reserved);
         return fail(
           409,
-          `سهمیه مرخصی سال ${J.toFa(y)} کافی نیست. سهمیه شما ${J.toFa(quota)} روز است و ${J.toFa(left)} روز باقی مانده است.`,
-          { quota: { year: y, total: quota, used: already, remaining: left } }
+          `سهمیه مرخصی سال ${J.toFa(y)} کافی نیست. سهمیه شما ${J.toFa(qi.total)} روز است و ${J.toFa(left)} روز باقی مانده است.`,
+          { quota: { ...qi, remaining: left } }
         );
       }
     }
@@ -574,32 +618,57 @@ async function handleApi(req, url) {
     if (name.length < 2 || name.length > 60) return fail(400, "نام باید بین ۲ تا ۶۰ نویسه باشد.");
     if (!/^\d{4,10}$/.test(pin)) return fail(400, "رمز باید ۴ تا ۱۰ رقم باشد.");
     if (db.query("SELECT id FROM employees WHERE name = ?").get(name)) return fail(409, "کارمندی با این نام وجود دارد.");
-    let quotaDays = DEFAULT_QUOTA_DAYS;
+    const jyNow = J.today().jy;
+    const defaultQuota = defaultQuotaForYear(jyNow, loadHolidayOverrides());
+    let quotaDays = defaultQuota;
     if (body.quota !== undefined && body.quota !== null && String(body.quota).trim() !== "") {
       const qRaw = normalizeDigits(String(body.quota).trim());
       if (!/^\d{1,3}$/.test(qRaw) || Number(qRaw) > 366) return fail(400, "سهمیه باید عددی بین ۰ تا ۳۶۶ روز باشد.");
       quotaDays = Number(qRaw);
     }
+    let usedBaseDays = 0;
+    if (body.used_base !== undefined && body.used_base !== null && String(body.used_base).trim() !== "") {
+      const uRaw = normalizeDigits(String(body.used_base).trim());
+      if (!/^\d{1,3}$/.test(uRaw) || Number(uRaw) > 366) return fail(400, "روزهای مصرف‌شده باید عددی بین ۰ تا ۳۶۶ باشد.");
+      usedBaseDays = Number(uRaw);
+    }
+    if (usedBaseDays > quotaDays) return fail(400, "روزهای مصرف‌شده نمی‌تواند بیشتر از سهمیه سال باشد.");
     const hash = await Bun.password.hash(pin);
-    db.query("INSERT INTO employees (name, pin_hash, quota_days, created_at) VALUES (?, ?, ?, ?)").run(
-      name,
-      hash,
-      quotaDays,
-      new Date().toISOString()
-    );
+    db.transaction(() => {
+      const info = db.query("INSERT INTO employees (name, pin_hash, quota_days, used_days, created_at) VALUES (?, ?, ?, ?, ?)").run(
+        name,
+        hash,
+        quotaDays,
+        usedBaseDays,
+        new Date().toISOString()
+      );
+      db.query("INSERT INTO employee_quotas (employee_id, year, quota_days, used_base_days) VALUES (?, ?, ?, ?)").run(
+        info.lastInsertRowid,
+        jyNow,
+        quotaDays,
+        usedBaseDays
+      );
+    })();
     return json(buildState(s), 201);
   }
 
-  /* admin: set employee yearly quota */
+  /* admin: set employee yearly quota and manual used-base days (per Jalali year) */
   const quotaM = p.match(/^\/api\/employees\/(\d+)\/quota$/);
   if (quotaM && method === "POST") {
     if (s.role !== "admin") return fail(403, "دسترسی ندارید.");
     const id = Number(quotaM[1]);
-    const qRaw = normalizeDigits(String(body.quota ?? "").trim());
-    if (!/^\d{1,3}$/.test(qRaw) || Number(qRaw) > 366) return fail(400, "سهمیه باید عددی بین ۰ تا ۳۶۶ روز باشد.");
     const emp = db.query("SELECT id FROM employees WHERE id = ?").get(id);
     if (!emp) return fail(404, "کارمند پیدا نشد.");
-    db.query("UPDATE employees SET quota_days = ? WHERE id = ?").run(Number(qRaw), id);
+    const jy = Number(normalizeDigits(String(body.year ?? J.today().jy).trim()));
+    if (!Number.isInteger(jy) || jy < 1300 || jy > 1500) return fail(400, "سال نامعتبر است.");
+    const qRaw = normalizeDigits(String(body.quota ?? "").trim());
+    const uRaw = normalizeDigits(String(body.used_base ?? body.used ?? "").trim());
+    if (!/^\d{1,3}$/.test(qRaw) || Number(qRaw) > 366) return fail(400, "سهمیه باید عددی بین ۰ تا ۳۶۶ روز باشد.");
+    if (!/^\d{1,3}$/.test(uRaw) || Number(uRaw) > 366) return fail(400, "روزهای مصرف‌شده باید عددی بین ۰ تا ۳۶۶ باشد.");
+    db.query(
+      "INSERT INTO employee_quotas (employee_id, year, quota_days, used_base_days) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(employee_id, year) DO UPDATE SET quota_days = excluded.quota_days, used_base_days = excluded.used_base_days"
+    ).run(id, jy, Number(qRaw), Number(uRaw));
     return json(buildState(s));
   }
 
