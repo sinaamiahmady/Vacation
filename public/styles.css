@@ -283,6 +283,83 @@ details.card[open] summary::before { content: "▾"; }
   100% { opacity: 0; transform: translateY(-16px) scale(.7) rotate(10deg); }
 }
 
+/* walking monkey */
+.walk-monkey { position: fixed; left: -170px; bottom: 68px; z-index: 86; pointer-events: none; animation: walk-across 2.8s linear forwards; }
+.walk-monkey-bob { position: relative; width: 150px; height: 104px; animation: walk-bob .26s ease-in-out infinite; }
+.walk-shadow { position: absolute; left: 28px; bottom: 2px; width: 74px; height: 10px; background: rgba(30,41,59,.18); border-radius: 50%; filter: blur(2px); animation: shadow-squash .26s ease-in-out infinite; }
+.walk-monkey-figure { position: absolute; left: 36px; top: 2px; width: 62px; height: 88px; }
+.walk-head { position: absolute; left: 8px; top: 0; width: 42px; height: 38px; background: linear-gradient(180deg,#a86a3d,#8a542f); border-radius: 50% 50% 46% 46%; z-index: 5; box-shadow: 0 3px 0 rgba(0,0,0,.06); animation: head-bob .52s ease-in-out infinite; }
+.walk-ear { position: absolute; top: 9px; width: 14px; height: 14px; background: #8a542f; border-radius: 50%; }
+.walk-ear.left { left: -6px; } .walk-ear.right { right: -6px; }
+.walk-ear span { position: absolute; left: 3px; top: 3px; width: 8px; height: 8px; background: #f2c9a5; border-radius: 50%; }
+.walk-face { position: absolute; left: 5px; top: 8px; width: 32px; height: 26px; background: #f3d2b5; border-radius: 50%; }
+.walk-eye { position: absolute; top: 8px; width: 4px; height: 5px; background: #3f2a1d; border-radius: 50%; animation: eye-blink 2.4s infinite; }
+.walk-eye.left { left: 7px; } .walk-eye.right { right: 7px; }
+.walk-blush { position: absolute; top: 14px; width: 6px; height: 4px; background: #f2a6a0; border-radius: 50%; opacity: .8; }
+.walk-blush.left { left: 3px; } .walk-blush.right { right: 3px; }
+.walk-nose { position: absolute; left: 14px; top: 13px; width: 4px; height: 3px; background: #9a6b52; border-radius: 50%; }
+.walk-mouth { position: absolute; left: 11px; top: 17px; width: 10px; height: 5px; border-bottom: 2px solid #7a4a3a; border-radius: 0 0 10px 10px; }
+.walk-body { position: absolute; left: 16px; top: 30px; width: 28px; height: 30px; background: linear-gradient(180deg,#9a6238,#7f4f2a); border-radius: 14px 14px 12px 12px; z-index: 3; }
+.walk-belly { position: absolute; left: 5px; top: 5px; width: 18px; height: 20px; background: #f0cfae; border-radius: 12px; }
+.walk-arm, .walk-leg { position: absolute; width: 8px; border-radius: 8px; background: #7a4a22; transform-origin: top center; }
+.walk-arm { top: 34px; height: 26px; z-index: 2; }
+.walk-arm.a1 { left: 12px; animation: limb-swing .52s ease-in-out infinite; }
+.walk-arm.a2 { left: 40px; animation: limb-swing .52s ease-in-out infinite reverse; z-index: 4; background: #8a562f; }
+.walk-hand { position: absolute; left: -1px; bottom: -3px; width: 10px; height: 8px; background: #f0cfae; border-radius: 50%; }
+.walk-leg { top: 54px; height: 28px; z-index: 1; }
+.walk-leg.l1 { left: 20px; animation: limb-swing .52s ease-in-out infinite reverse; }
+.walk-leg.l2 { left: 34px; animation: limb-swing .52s ease-in-out infinite; background: #8a562f; z-index: 2; }
+.walk-foot { position: absolute; left: -2px; bottom: -3px; width: 13px; height: 7px; background: #6b4020; border-radius: 8px 8px 5px 5px; }
+.walk-tail { position: absolute; left: -6px; top: 40px; width: 28px; height: 22px; border: 4px solid #7a4a22; border-color: #7a4a22 transparent transparent #7a4a22; border-radius: 22px 0 0 0; transform-origin: right bottom; animation: tail-wag .42s ease-in-out infinite alternate; z-index: 0; }
+.walk-suitcase-wrap { position: absolute; left: 84px; top: 30px; width: 44px; height: 54px; transform-origin: 6px 10px; animation: suitcase-drag .52s ease-in-out infinite; }
+.walk-strap { position: absolute; left: -10px; top: 16px; width: 18px; height: 4px; background: #a16207; border-radius: 4px; transform: rotate(18deg); }
+.walk-suitcase { position: absolute; left: 0; top: 10px; font-size: 2rem; line-height: 1; filter: drop-shadow(0 5px 5px rgba(0,0,0,.22)); }
+.walk-dust span { position: absolute; bottom: 4px; width: 9px; height: 9px; background: rgba(148, 163, 184, .5); border-radius: 50%; animation: dust-puff .65s ease-out infinite; }
+.walk-dust span:nth-child(1) { left: 18px; animation-delay: 0s; }
+.walk-dust span:nth-child(2) { left: 34px; animation-delay: .22s; width: 6px; height: 6px; }
+.walk-dust span:nth-child(3) { left: 48px; animation-delay: .44s; width: 11px; height: 11px; }
+
+@keyframes walk-across {
+  0% { transform: translateX(0); opacity: 0; }
+  5% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateX(calc(100vw + 340px)); opacity: 0; }
+}
+@keyframes walk-bob {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(-4px); }
+  50% { transform: translateY(0); }
+  75% { transform: translateY(-3px); }
+}
+@keyframes limb-swing {
+  0%, 100% { transform: rotate(28deg); }
+  50% { transform: rotate(-28deg); }
+}
+@keyframes head-bob {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50% { transform: rotate(5deg) translateY(-1px); }
+}
+@keyframes tail-wag {
+  from { transform: rotate(12deg); }
+  to { transform: rotate(-28deg); }
+}
+@keyframes suitcase-drag {
+  0%, 100% { transform: rotate(-7deg) translateY(0); }
+  50% { transform: rotate(9deg) translateY(-4px); }
+}
+@keyframes dust-puff {
+  0% { opacity: .75; transform: translate(0,0) scale(.5); }
+  100% { opacity: 0; transform: translate(-20px,-14px) scale(1.5); }
+}
+@keyframes eye-blink {
+  0%, 46%, 50%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(.1); }
+}
+@keyframes shadow-squash {
+  0%, 100% { transform: scaleX(1); opacity: .18; }
+  50% { transform: scaleX(.82); opacity: .12; }
+}
+
 /* login */
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .login-card { width: 100%; max-width: 430px; padding: 32px 28px; text-align: center; background: rgba(255,255,255,.9); backdrop-filter: blur(8px); }

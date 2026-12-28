@@ -110,6 +110,49 @@
     cell.appendChild(umbrella);
     setTimeout(() => umbrella.remove(), 1800);
   }
+
+  function walkingMonkey() {
+    const wrap = document.createElement("div");
+    wrap.className = "walk-monkey";
+    wrap.innerHTML = `
+      <div class="walk-monkey-bob">
+        <div class="walk-shadow"></div>
+        <div class="walk-monkey-figure">
+          <div class="walk-tail"></div>
+          <div class="walk-leg l1"><span class="walk-foot"></span></div>
+          <div class="walk-leg l2"><span class="walk-foot"></span></div>
+          <div class="walk-body"><div class="walk-belly"></div></div>
+          <div class="walk-arm a1"><span class="walk-hand"></span></div>
+          <div class="walk-arm a2"><span class="walk-hand"></span></div>
+          <div class="walk-head">
+            <span class="walk-ear left"><span></span></span>
+            <span class="walk-ear right"><span></span></span>
+            <span class="walk-face">
+              <span class="walk-eye left"></span>
+              <span class="walk-eye right"></span>
+              <span class="walk-blush left"></span>
+              <span class="walk-blush right"></span>
+              <span class="walk-nose"></span>
+              <span class="walk-mouth"></span>
+            </span>
+          </div>
+        </div>
+        <div class="walk-suitcase-wrap">
+          <span class="walk-strap"></span>
+          <span class="walk-suitcase">🧳</span>
+        </div>
+        <div class="walk-dust"><span></span><span></span><span></span></div>
+      </div>`;
+    document.body.appendChild(wrap);
+    const logo = document.querySelector(".logo-btn");
+    if (logo) { logo.classList.remove("logo-party"); void logo.offsetWidth; logo.classList.add("logo-party"); }
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (done) return; done = true; wrap.remove(); resolve(); };
+      wrap.addEventListener("animationend", finish, { once: true });
+      setTimeout(finish, 2800);
+    });
+  }
   function errText(res) { return (res && res.data && res.data.error) || "خطای غیرمنتظره رخ داد."; }
   function badge(status) {
     const map = { pending: ["در انتظار", "amber"], accepted: ["تأیید شده", "green"], declined: ["رد شده", "red"], canceled: ["لغو شده", "gray"] };
@@ -890,6 +933,7 @@
       const selectedDay = start;
       render();
       celebrate();
+      await walkingMonkey();
       popBeachUmbrella(selectedDay);
       return;
     } else {
