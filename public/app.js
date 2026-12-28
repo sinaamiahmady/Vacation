@@ -88,6 +88,28 @@
     document.body.appendChild(root);
     setTimeout(() => root.remove(), 1600);
   }
+  function funnyStamp() {
+    const el = document.createElement("div");
+    el.className = "fun-stamp";
+    el.innerHTML = `<div class="fun-stamp-inner">✅ تأیید شد!<small>برو حال کن 😎</small></div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1700);
+  }
+  function popBeachUmbrella(dayIso) {
+    if (!dayIso) return;
+    // show on the selected day (or first visible day of that range if month changed)
+    let cell = document.querySelector(`.day[data-day="${dayIso}"]`);
+    if (!cell) {
+      const cells = [...document.querySelectorAll(".day[data-day]")];
+      cell = cells.find((c) => c.dataset.day >= dayIso) || null;
+    }
+    if (!cell) return;
+    const umbrella = document.createElement("span");
+    umbrella.className = "beach-umbrella";
+    umbrella.textContent = "🏖️";
+    cell.appendChild(umbrella);
+    setTimeout(() => umbrella.remove(), 1800);
+  }
   function errText(res) { return (res && res.data && res.data.error) || "خطای غیرمنتظره رخ داد."; }
   function badge(status) {
     const map = { pending: ["در انتظار", "amber"], accepted: ["تأیید شده", "green"], declined: ["رد شده", "red"], canceled: ["لغو شده", "gray"] };
@@ -770,7 +792,7 @@
       : `<span class="top-pill soft">${J.toFa(d.quota.remaining)} روز باقی‌مانده</span>`;
     app.innerHTML = `
       <header class="topbar season-${season.key}">
-        <div class="brand"><span class="logo" aria-hidden="true">${season.icon}</span><div>مرخصی کارمندان<small>برنامه‌ریزی ساده برای روزهای خوب</small></div></div>
+        <div class="brand"><button type="button" class="logo logo-btn" data-action="logo-party" title="بزن ببین چی میشه!">${season.icon}</button><div>مرخصی کارمندان<small>برنامه‌ریزی ساده برای روزهای خوب</small></div></div>
         <div class="top-center">
           <span class="top-pill">${season.icon} امروز ${todayLabel}</span>
           ${centerChip}
@@ -853,7 +875,7 @@
     render();
   }
 
-  async function submitRequest() {
+  async function submitRequest(submitBtn) {
     const { start, end } = state.sel;
     if (!start) return;
     const res = await api("POST", "/api/requests", { start, end: end ?? start, note: state.note });
@@ -865,8 +887,10 @@
       flash("ok", overlap
         ? "درخواست شما ثبت شد و در انتظار بررسی مدیر است. ممکن است این مرخصی تأیید نشود."
         : "درخواست شما ثبت شد و در انتظار بررسی مدیر است. 🌴");
+      const selectedDay = start;
       render();
       celebrate();
+      popBeachUmbrella(selectedDay);
       return;
     } else {
       flash("error", errText(res));
@@ -882,6 +906,7 @@
         flash("ok", "درخواست تأیید شد و برای همه کارمندان نمایش داده می‌شود. 🎉");
         render();
         celebrate();
+        funnyStamp();
         return;
       } else if (action === "decline") {
         flash("ok", "درخواست رد شد.");
@@ -905,6 +930,17 @@
       state.loginTab = btn.dataset.tab;
       state.loginError = "";
       render();
+      return;
+    }
+    if (action === "logo-party") {
+      btn.classList.remove("logo-party");
+      void btn.offsetWidth;
+      btn.classList.add("logo-party");
+      const faces = ["😎", "🌴", "🤠", "🥥", "🕶️"];
+      const t = J.today();
+      const orig = seasonMeta(t.jm).icon;
+      btn.textContent = faces[Math.floor(Math.random() * faces.length)];
+      setTimeout(() => { btn.textContent = orig; }, 1000);
       return;
     }
     if (action === "logout") {
@@ -972,7 +1008,7 @@
       return;
     }
     if (action === "clear-selection") { state.sel = { start: null, end: null }; render(); return; }
-    if (action === "submit-request") { await submitRequest(); return; }
+    if (action === "submit-request") { await submitRequest(btn); return; }
     if (action === "cancel-request") {
       const res = await api("DELETE", `/api/requests/${btn.dataset.id}`);
       if (res.ok) { state.data = res.data; flash("ok", "درخواست لغو شد."); } else flash("error", errText(res));
