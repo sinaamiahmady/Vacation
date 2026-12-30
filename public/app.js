@@ -169,6 +169,11 @@
   function overlapsAccepted(d, start, end) {
     return d.accepted.some((r) => r.start <= end && r.end >= start);
   }
+  /* Accepted vacations that are not over yet (end day is today or later). */
+  function currentAccepted(d) {
+    const today = todayISO();
+    return d.accepted.filter((r) => r.end >= today);
+  }
   function allRequests(d) {
     return [...d.pending, ...d.accepted, ...d.declined, ...d.canceled];
   }
@@ -477,12 +482,13 @@
     }
     html += `</section>`;
 
+    const accList = currentAccepted(d);
     html += `<section class="card"><h2>مرخصی‌های تأییدشده</h2>`;
-    if (!d.accepted.length) {
+    if (!accList.length) {
       html += `<div class="empty-state"><div class="empty-icon">🏖️</div><div>هنوز مرخصی تأییدشده‌ای وجود ندارد.</div></div>`;
     } else {
       html += `<ul class="list">`;
-      for (const r of d.accepted) {
+      for (const r of accList) {
         html += `<li class="item accepted-item">
           <div class="item-top"><b>${rangeText(r)}</b> ${badge("accepted")}</div>
           <div class="who">${empBtn(d, r.employee_id, r.name)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
@@ -666,12 +672,13 @@
     }
     html += `</section>`;
 
-    html += `<section class="card"><h2>مرخصی‌های تأییدشده <span class="count">${J.toFa(d.accepted.length)}</span></h2>`;
-    if (!d.accepted.length) {
+    const accList = currentAccepted(d);
+    html += `<section class="card"><h2>مرخصی‌های تأییدشده <span class="count">${J.toFa(accList.length)}</span></h2>`;
+    if (!accList.length) {
       html += `<div class="empty-state compact"><div class="empty-icon">🌤️</div><div>هنوز مرخصی تأییدشده‌ای وجود ندارد.</div></div>`;
     } else {
       html += `<ul class="list">`;
-      for (const r of d.accepted) {
+      for (const r of accList) {
         html += `<li class="item accepted-item">
           <div class="item-top"><b>${empBtn(d, r.employee_id, r.name)}</b> ${badge("accepted")}</div>
           <div class="range">${rangeText(r)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
@@ -682,6 +689,20 @@
       html += `</ul>`;
     }
     html += `</section>`;
+
+    const today = todayISO();
+    const pastAcc = d.accepted.filter((r) => r.end < today).slice().reverse();
+    if (pastAcc.length) {
+      html += `<details class="card"><summary>مرخصی‌های تأییدشده گذشته <span class="count">${J.toFa(pastAcc.length)}</span></summary><ul class="list">`;
+      for (const r of pastAcc) {
+        html += `<li class="item accepted-item">
+          <div class="item-top"><b>${empBtn(d, r.employee_id, r.name)}</b> ${badge("accepted")}</div>
+          <div class="range">${rangeText(r)} <span class="muted small">· ${J.toFa(dayCount(d, r.start, r.end))} روز</span></div>
+          <div class="row"><button class="btn ghost small danger" type="button" data-action="cancel-accepted" data-id="${r.id}" data-name="${esc(r.name)}">لغو مرخصی</button></div>
+        </li>`;
+      }
+      html += `</ul></details>`;
+    }
 
     if (d.canceled.length) {
       html += `<details class="card"><summary>مرخصی‌های لغو شده <span class="count">${J.toFa(d.canceled.length)}</span></summary><ul class="list">`;
